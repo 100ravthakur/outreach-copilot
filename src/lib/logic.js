@@ -698,3 +698,71 @@ export const EXAMPLE_CONTACTS = [
   { firstName: 'Ananya', lastName: 'Ghosh', title: 'Head of Cybersecurity', company: 'Ironfern Cloud Inc', email: '', linkedin: 'https://www.linkedin.com/in/ananya-ghosh-example', industry: 'Technology', city: 'Gurugram', notes: 'No email found. Active on LinkedIn about cloud security hiring.' },
   { firstName: 'Dev', lastName: 'Malhotra', title: 'Sales Operations Analyst', company: 'Greenpost Logistics', email: 'dev.malhotra@greenpost.example.com', linkedin: 'https://www.linkedin.com/in/dev-malhotra-example', industry: 'Logistics', city: 'Jaipur', notes: '' },
 ];
+
+/* ---------- AI research ---------- */
+
+export const RESEARCH_MAX_AGE_DAYS = 14;
+export const FACT_KINDS = {
+  hiring: 'Hiring',
+  funding: 'Funding',
+  expansion: 'Expansion',
+  leadership: 'Leadership change',
+  news: 'News',
+  person: 'About the person',
+  other: 'Other',
+};
+
+/** "https://www.example.com/a/b" -> "example.com" */
+export function sourceDomain(url) {
+  const m = clean(url).match(/^https?:\/\/([^/?#]+)/i);
+  return m ? m[1].replace(/^www\./i, '').toLowerCase() : '';
+}
+
+/** Research older than this many days is treated as stale. */
+export function isResearchFresh(research, now = new Date()) {
+  if (!research?.at) return false;
+  return (new Date(now) - new Date(research.at)) / 86400000 <= RESEARCH_MAX_AGE_DAYS;
+}
+
+/**
+ * Fresh research for this contact: their own, or a colleague's at the same company.
+ * A colleague's research never carries facts about that colleague as a person.
+ */
+export function companyResearchFor(contact, contacts, now = new Date()) {
+  if (isResearchFresh(contact.research, now)) return { ...contact.research, sharedFrom: null };
+  const key = normaliseCompany(contact.company);
+  if (!key) return null;
+  const other = contacts
+    .filter((o) => o.id !== contact.id && o.research?.mode === 'web' && isResearchFresh(o.research, now) && normaliseCompany(o.company) === key)
+    .sort((a, b) => String(b.research.at).localeCompare(String(a.research.at)))[0];
+  if (!other) return null;
+  return {
+    ...other.research,
+    facts: (other.research.facts || []).filter((f) => f.kind !== 'person'),
+    sharedFrom: fullName(other),
+  };
+}
+
+/** Store AI research on the contact (never in the notes) and log it. */
+export function applyResearch(contact, research, now = new Date()) {
+  const at = iso(now);
+  return ok(
+    { ...contact, research: { ...research, at } },
+    [{ contactId: contact.id, type: 'ai_research', mode: research.mode, facts: (research.facts || []).length, at }],
+  );
+}
+
+/** One line per fact for the research notes, e.g. "Hiring 20 engineers (Mar 2026, example.com)". */
+export function factToNote(fact) {
+  const bits = [clean(fact.date), sourceDomain(fact.source?.url)].filter(Boolean);
+  return `${clean(fact.text)}${bits.length ? ` (${bits.join(', ')})` : ''}`;
+}
+
+/** Add the chosen facts to the existing notes, skipping any already there. */
+export function notesWithFacts(existingNotes, facts) {
+  const notes = clean(existingNotes);
+  const have = notes.toLowerCase();
+  const lines = facts.map(factToNote).filter((l) => l && !have.includes(clean(l).toLowerCase()));
+  if (!lines.length) return notes;
+  return [notes, ...lines.map((l) => `- ${l}`)].filter(Boolean).join('\n');
+}

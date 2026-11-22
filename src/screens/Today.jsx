@@ -81,18 +81,27 @@ export default function Today({ store }) {
   const todo = items.filter((c) => !hasDraft(c));
   const pace = ai.paceMs(settings);
 
-  const draftAll = async () => {
+  // Contacts on this tab whose company has no fresh research yet, one per company.
+  const toResearch = [];
+  if (kind !== 'reply' && ai.canWebResearch(settings)) {
+    const seen = new Set();
+    for (const c of items) {
+      const key = L.normaliseCompany(c.company);
+      if (!key || seen.has(key) || L.companyResearchFor(c, contacts, new Date())?.mode === 'web') continue;
+      seen.add(key);
+      toResearch.push(c);
+    }
+  }
+
+  const runBatch = async (list, work, verb, doneText) => {
     stop.current = false;
-    const list = todo;
-    setBatch({ running: true, done: 0, total: list.length });
+    setBatch({ running: true, done: 0, total: list.length, verb, doneText });
     for (let i = 0; i < list.length; i++) {
       if (stop.current) break;
-      const c = list[i];
       try {
-        if (kind === 'linkedin') await actions.draftLinkedInNote(c, { settings });
-        else await actions.draftEmail(c, kind, { settings, activities, existing: drafts.get(db.draftKey(c.id)) });
+        await work(list[i]);
       } catch (e) {
-        setBatch((b) => ({ ...b, running: false, error: e?.message || 'Drafting failed.' }));
+        setBatch((b) => ({ ...b, running: false, error: e?.message || `${verb} failed.` }));
         await reload();
         return;
       }
@@ -105,6 +114,14 @@ export default function Today({ store }) {
     }
     setBatch((b) => ({ ...b, running: false, stopped: stop.current }));
   };
+
+  const draftAll = () => runBatch(todo, (c) => (kind === 'linkedin'
+    ? actions.draftLinkedInNote(c, { settings })
+    : actions.draftEmail(c, kind, { settings, activities, existing: drafts.get(db.draftKey(c.id)) })), 'Drafting', 'Drafted');
+  const researchAll = () => runBatch(toResearch, async (c) => {
+    const r = await actions.researchWeb(c.id);
+    if (r && r.ok === false) throw new Error(r.reason);
+  }, 'Researching', 'Researched');
 
   const capLeft = queues.remaining;
   const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -134,8 +151,8 @@ export default function Today({ store }) {
           <div className="toolbar">
             {batch?.running ? (
               <>
-                <progress value={batch.done} max={batch.total} aria-label="Drafting progress" />
-                <span>Drafting {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
+                <progress value={batch.done} max={batch.total} aria-label={`${batch.verb} progress`} />
+                <span>{batch.verb} {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
                 <button type="button" className="btn" onClick={() => { stop.current = true; }}>Stop</button>
               </>
             ) : (
@@ -143,8 +160,13 @@ export default function Today({ store }) {
                 <button type="button" className="btn primary" onClick={draftAll} disabled={todo.length === 0}>
                   {todo.length ? `Draft all (${todo.length})` : 'All drafted'}
                 </button>
+                {toResearch.length > 0 && (
+                  <button type="button" className="btn" onClick={researchAll} title="Search the web for each company once. Results wait on each card for you to review.">
+                    Research companies ({toResearch.length})
+                  </button>
+                )}
                 <span className="muted">
-                  {batch?.error ? '' : batch?.stopped ? `Stopped after ${batch.done} of ${batch.total}.` : batch ? `Drafted ${batch.done}. Review each one before sending.` : (
+                  {batch?.error ? '' : batch?.stopped ? `Stopped after ${batch.done} of ${batch.total}.` : batch ? `${batch.doneText} ${batch.done}. Review each one before sending.` : (
                     pace ? `Using ${ai.PROVIDERS[ai.providerOf(settings)].label}; waits ${Math.round(pace / 100) / 10}s between drafts to stay inside the free limit.` : 'Drafts are for review. Nothing is sent automatically.'
                   )}
                 </span>
@@ -152,7 +174,7 @@ export default function Today({ store }) {
             )}
           </div>
         )}
-        {batch?.error && <p className="notice bad" role="alert">{batch.error} Drafted {batch.done} of {batch.total} before stopping.</p>}
+        {batch?.error && <p className="notice bad" role="alert">{batch.error} {batch.doneText} {batch.done} of {batch.total} before stopping.</p>}
 
         {tab === 'first' && capLeft === 0 && (
           <p className="notice warn">Daily cap of {queues.cap} reached. {queues.firstEligible} more first emails are waiting for tomorrow.</p>

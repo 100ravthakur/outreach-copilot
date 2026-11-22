@@ -3,6 +3,7 @@ import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as actions from '../actions.js';
 import { ScorePill, ConfirmButton, useFlash, fmtDate, fmtDateTime } from './ui.jsx';
+import ResearchPanel from './ResearchPanel.jsx';
 
 export function ContactHeader({ contact, contacts, extra }) {
   const score = contact._score || L.scoreContact(contact);
@@ -44,6 +45,7 @@ export default function EmailCard({ contact, kind, store }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [askReply, setAskReply] = useState(false);
+  const [showResearch, setShowResearch] = useState(false);
   const [flash, setFlash] = useFlash();
   const ownSave = useRef(0);
 
@@ -79,6 +81,14 @@ export default function EmailCard({ contact, kind, store }) {
   };
 
   const write = () => act(() => actions.draftEmail(contact, kind, { settings, activities, existing: { kind, cc: form.cc } }));
+  // After research facts are added to the notes, rewrite the draft from the saved contact.
+  const writeFromResearch = () => act(async () => {
+    const fresh = await db.getContact(contact.id);
+    const r = await actions.draftEmail(fresh, kind, { settings, activities, existing: { kind, cc: form.cc } });
+    setShowResearch(false);
+    return r;
+  }, 'Draft rewritten from your research. Read it before sending.');
+  const researched = !!L.companyResearchFor(contact, contacts, new Date());
   const sent = () => act(async () => {
     const payload = { kind, subject: form.subject, body: form.body, angle: form.angle, cc: form.cc };
     if (kind === 'reply') {
@@ -105,6 +115,13 @@ export default function EmailCard({ contact, kind, store }) {
   return (
     <article className="card" data-kind={kind} aria-label={`Email to ${L.fullName(contact)}`}>
       <ContactHeader contact={contact} contacts={contacts} extra={extra} />
+
+      <div className="research-toggle">
+        <button type="button" className="btn small" aria-expanded={showResearch} onClick={() => setShowResearch((v) => !v)}>
+          {showResearch ? 'Hide research' : researched ? 'Research found: review' : 'Research with AI'}
+        </button>
+      </div>
+      {showResearch && <ResearchPanel contact={contact} store={store} onUseForEmail={writeFromResearch} />}
 
       <div className="mail">
         <div className="mail-row"><span className="mail-label">To</span><span className="mail-to">{contact.email}</span></div>

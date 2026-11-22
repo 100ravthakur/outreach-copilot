@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as actions from '../actions.js';
 import { ScorePill, StatusPill, ConfirmButton, Field, fmtDate, fmtDateTime } from './ui.jsx';
+import ResearchPanel from './ResearchPanel.jsx';
 
 const EDITABLE = [
   ['firstName', 'First name'], ['lastName', 'Last name'], ['title', 'Job title'], ['company', 'Company'],
@@ -23,6 +24,7 @@ function describe(a) {
     case 'linkedin_request': return 'LinkedIn request sent';
     case 'linkedin_connected': return 'Connected on LinkedIn';
     case 'reopened': return 'Put back in the queue';
+    case 'ai_research': return `AI research (${a.mode === 'paste' ? 'pasted text' : 'web search'}): ${a.facts} fact${a.facts === 1 ? '' : 's'} found`;
     default: return a.type;
   }
 }
@@ -34,6 +36,12 @@ export default function ContactDrawer({ contact, store, onClose }) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => { setForm(contact); setError(''); }, [contact.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Notes saved elsewhere (AI research): show them, unless the user is mid-edit on the notes.
+  const lastNotes = useRef(contact.notes);
+  useEffect(() => {
+    setForm((f) => ((f.notes || '') === (lastNotes.current || '') ? { ...f, notes: contact.notes } : f));
+    lastNotes.current = contact.notes;
+  }, [contact.notes]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -94,6 +102,11 @@ export default function ContactDrawer({ contact, store, onClose }) {
             {saved && <span className="muted" role="status">Saved.</span>}
           </div>
           {error && <p className="notice bad" role="alert">{error}</p>}
+        </section>
+
+        <section>
+          <h3>Research with AI</h3>
+          <ResearchPanel contact={contact} store={store} />
         </section>
 
         <section>

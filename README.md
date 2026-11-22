@@ -12,6 +12,7 @@ It is **not** a bulk mailer. It never sends anything. It drafts each email for y
 - **Draft** emails with built-in templates (free, no key) or with Gemini / Groq (free tiers) or Claude (paid).
 - **Open in Outlook** with To, CC, Subject and Body pre-filled. Your manager is CC'd on first emails only.
 - **Follow-ups** stay in the same thread ("Re: ..."), use a new angle each time, and stop the moment someone replies, bounces or opts out.
+- **AI research** (needs a free Gemini key, or Claude): search the public web for a contact's company (open roles, funding, expansion, leadership changes, news) and get dated facts with source links. Or copy a LinkedIn post, profile or job ad and paste it in; the AI pulls out the facts and the opportunity. You tick the facts you trust; only those go into the research notes, and "Add to notes and write the email" rewrites the draft around them. "Research companies" on Today does every company on the tab, one search per company, shared with colleagues at that company for 14 days.
 - **Dashboard**: meetings, replies, rates, funnel, emails per day, results by industry, and which angles get replies.
 
 Everything is stored in your browser on your PC (IndexedDB). There is no server and no account.
@@ -78,6 +79,13 @@ Note: your data is tied to the browser *and* the web address. If you move from l
 | Anthropic Claude | Paid per use | Depends on your plan | 1.2 seconds between drafts |
 
 Limits change; check the provider's page. If you hit one, the app tells you in plain words and stops the batch. Model names are editable in Settings.
+
+About AI research:
+
+- The app never logs in to LinkedIn or reads LinkedIn pages by itself. LinkedIn does not allow automated access (Premium included), and doing it can get an account restricted. Use LinkedIn yourself, then paste what you find.
+- Web search on Gemini uses "Grounding with Google Search". Google's pages did not state the free allowance clearly when this was built (Nov 2026), and `gemini-2.5-flash` is due to be retired on 1 Dec 2026. Check your limits in Google AI Studio, and change the model name in Settings if needed.
+- Claude's web search is billed per search on top of tokens.
+- The AI can be wrong. Every fact shows its source; open it before you rely on it.
 
 Other limits to know:
 

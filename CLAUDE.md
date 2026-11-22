@@ -23,7 +23,7 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 - `src/actions.js` : glue. Re-reads the contact from storage, runs a `logic.js` rule, commits contact + activities.
 - `src/App.jsx` : shell, nav, hash routing, loads all data and passes `store` down.
 - `src/screens/` : `Today`, `Contacts`, `Import`, `Dashboard`, `Settings`.
-- `src/components/` : `EmailCard`, `LinkedInCard`, `ContactDrawer`, `ui` (pills, in-page confirm, fields).
+- `src/components/` : `EmailCard`, `LinkedInCard`, `ContactDrawer`, `ResearchPanel` (AI research review), `ui` (pills, in-page confirm, fields).
 - `tests/logic.test.mjs` : one test per rule below, plus import/dedupe, column mapping, Outlook link, stats and angle attribution.
 
 ## Data model
@@ -42,6 +42,8 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 6. Daily cap enforced (first emails + follow-ups per local day).
 7. Every send / reply / meeting / bounce / opt-out / LinkedIn action is stored as an activity; the dashboard is computed from activities.
 
+Research rules (tests in "AI research"): research is stored on `contact.research`, never written into notes until the user ticks facts and adds them; web research only via Gemini (`googleSearch` tool) or Claude (`web_search_20260209`); never fetch or scrape LinkedIn (the user pastes text instead); facts only from sources, each with its URL; nothing about private life; web research is shared with same-company contacts for 14 days, minus `kind: person` facts; pasted research is never shared.
+
 AI rules: never invent facts about the prospect; use only the contact's research notes; thin notes mean a role-based angle and `low_evidence: true`; one 15-20 minute meeting CTA.
 
 ## Conventions
@@ -58,5 +60,5 @@ AI rules: never invent facts about the prospect; use only the contact's research
 1. Supabase storage behind `db.js` (sync across devices, team use).
 2. Microsoft Graph (`Mail.Send`, `Mail.ReadWrite`; needs IT admin consent): real Outlook drafts, automatic reply and bounce detection.
 3. Claude API through a small server, so no key sits in the browser.
-4. Research automation to fill research notes (career pages, news, funding).
+4. Research automation: done in the browser (web search + paste). Next: a server for scheduled research and higher limits.
 5. Smaller items: per-campaign follow-up gaps, undo for the last action, reminder for meetings booked.

@@ -55,6 +55,34 @@ export function logOutcome(contactId, outcome) {
   }
 }
 
+/* ---------- AI research ---------- */
+
+/** Search the web for the contact's company and keep the result on the contact (not in the notes). */
+export async function researchWeb(contactId) {
+  const [settings, contact] = await Promise.all([db.getSettings(), db.getContact(contactId)]);
+  if (!contact) return { ok: false, reason: 'That contact no longer exists.' };
+  const research = await ai.researchCompany({ contact, settings });
+  return run(contactId, (c) => L.applyResearch(c, research));
+}
+
+/** Pull facts out of text the user copied from LinkedIn or a website. */
+export async function researchPaste(contactId, text) {
+  const [settings, contact] = await Promise.all([db.getSettings(), db.getContact(contactId)]);
+  if (!contact) return { ok: false, reason: 'That contact no longer exists.' };
+  const research = await ai.researchFromText({ contact, text, settings });
+  const r = await run(contactId, (c) => L.applyResearch(c, research));
+  return { ...r, truncated: research.truncated };
+}
+
+/** Copy the facts the user ticked into the research notes. */
+export async function addFactsToNotes(contactId, facts) {
+  const contact = await db.getContact(contactId);
+  if (!contact) return { ok: false, reason: 'That contact no longer exists.' };
+  const notes = L.notesWithFacts(contact.notes, facts);
+  if (notes === (contact.notes || '').trim()) return { ok: true, unchanged: true };
+  return editContact(contactId, { notes });
+}
+
 export function threadOf(contactId, activities) {
   return activities
     .filter((a) => a.contactId === contactId && a.type === 'email_sent')

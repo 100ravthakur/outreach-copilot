@@ -157,7 +157,14 @@ export default function Settings({ store }) {
             </>
           )}
         </div>
-        {!info.needsKey && <p className="muted">Built-in templates pick an email by the contact's role. They are free and need no key, but they do not read your research notes. Add a free Gemini or Groq key for emails written around your notes.</p>}
+        {!info.needsKey && <p className="muted">Built-in templates pick an email by the contact's role. They are free and need no key, but they do not read your research notes and cannot research companies. Add a free Gemini key for both.</p>}
+        <p className="muted">
+          {ai.canWebResearch(form)
+            ? 'AI research: can search the public web for each company, and pull facts out of text you paste from LinkedIn.'
+            : provider === 'groq'
+              ? 'AI research: Groq can pull facts out of text you paste from LinkedIn, but cannot search the web. Use Gemini or Claude for web search.'
+              : 'AI research is off. It needs Google Gemini (free) or Claude to search the web.'}
+        </p>
         <div className="actions">
           <button type="button" className="btn" onClick={runTest} disabled={test === 'busy'}>{test === 'busy' ? 'Testing…' : 'Test'}</button>
           {test && test !== 'busy' && <span className={`notice inline-note ${test.ok ? 'good' : 'bad'}`} role="status">{test.text}</span>}

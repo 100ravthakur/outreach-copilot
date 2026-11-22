@@ -1,13 +1,13 @@
 // AI drafting. The only file that talks to an AI provider.
 // Built-in templates work with no key; Gemini / Groq / Claude are optional.
 
-import { fullName, followUpSubject, DEFAULT_PITCH } from './logic.js';
+import { fullName, followUpSubject, DEFAULT_PITCH, FACT_KINDS } from './logic.js';
 
 export const PROVIDERS = {
   templates: { label: 'Built-in templates (free, no key)', defaultModel: '', needsKey: false, paceMs: 0 },
   gemini: { label: 'Google Gemini (free tier)', defaultModel: 'gemini-2.5-flash', needsKey: true, paceMs: 6500, keyUrl: 'https://aistudio.google.com/apikey' },
   groq: { label: 'Groq (free tier)', defaultModel: 'llama-3.3-70b-versatile', needsKey: true, paceMs: 2500, keyUrl: 'https://console.groq.com/keys' },
-  anthropic: { label: 'Anthropic Claude (paid)', defaultModel: 'claude-sonnet-5-5', needsKey: true, paceMs: 1200, keyUrl: 'https://console.anthropic.com/settings/keys' },
+  anthropic: { label: 'Anthropic Claude (paid)', defaultModel: 'claude-opus-5-5', needsKey: true, paceMs: 1200, keyUrl: 'https://console.anthropic.com/settings/keys' },
 };
 
 export const FOLLOW_UP_ANGLES = {
@@ -152,40 +152,7 @@ export function friendlyError(status, provider, detail = '') {
 
 /* ---------- providers ---------- */
 
-async function callProvider(settings, system, user) {
-  const provider = providerOf(settings);
-  const model = modelOf(settings);
-  const key = (settings.aiKey || '').trim();
-  if (!key) throw new Error('Add an API key in Settings first, or switch to the built-in templates.');
-
-  let url, headers, body, pick;
-  if (provider === 'gemini') {
-    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
-    body = {
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
-    };
-    pick = (d) => (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-  } else if (provider === 'groq') {
-    url = 'https://api.groq.com/openai/v1/chat/completions';
-    headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
-    body = {
-      model, temperature: 0.7, response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    };
-    pick = (d) => d.choices?.[0]?.message?.content || '';
-  } else {
-    url = 'https://api.anthropic.com/v1/messages';
-    headers = {
-      'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    };
-    body = { model, max_tokens: 1024, system, messages: [{ role: 'user', content: user }] };
-    pick = (d) => (d.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('');
-  }
-
+async function postJson(url, headers, body, provider) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
@@ -199,7 +166,95 @@ async function callProvider(settings, system, user) {
     err.status = res.status;
     throw err;
   }
-  const text = pick(await res.json());
+  return res.json();
+}
+
+const ANTHROPIC_HEADERS = (key) => ({
+  'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
+  'anthropic-dangerous-direct-browser-access': 'true',
+  // Server-side fallback: if a request is declined by a safety check, Anthropic retries on a suitable model.
+  'anthropic-beta': 'server-side-fallback-2026-07-01',
+});
+
+/** Pull text and web sources out of an Anthropic response; stop on refusal or truncation. */
+function readAnthropic(d) {
+  if (d.stop_reason === 'refusal') throw new Error('Claude declined this request. Try rewording the notes or use another provider.');
+  if (d.stop_reason === 'max_tokens') throw new Error('The AI answer was cut off. Please try again.');
+  const text = (d.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const sources = [];
+  for (const b of d.content || []) {
+    if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) {
+      for (const r of b.content) if (r.url) sources.push({ url: r.url, title: r.title || r.url });
+    }
+    if (b.type === 'text' && Array.isArray(b.citations)) {
+      for (const c of b.citations) if (c.url) sources.push({ url: c.url, title: c.title || c.url });
+    }
+  }
+  return { text, sources };
+}
+
+/**
+ * One call to the chosen provider.
+ * opts.webSearch: let the model search the web (Gemini or Claude only).
+ * Returns { text, sources: [{url,title}], searchHtml } (searchHtml = Google's search suggestions, Gemini only).
+ */
+async function callProviderRich(settings, system, user, opts = {}) {
+  const provider = providerOf(settings);
+  const model = modelOf(settings);
+  const key = (settings.aiKey || '').trim();
+  if (!key) throw new Error('Add an API key in Settings first, or switch to the built-in templates.');
+  const web = !!opts.webSearch;
+
+  if (provider === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      // JSON mode is not used together with search, so the JSON is parsed from the text instead.
+      generationConfig: web ? { temperature: 0.3 } : { responseMimeType: 'application/json', temperature: 0.7 },
+    };
+    if (web) body.tools = [{ googleSearch: {} }];
+    const d = await postJson(url, { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, provider);
+    const cand = d.candidates?.[0] || {};
+    const text = (cand.content?.parts || []).map((p) => p.text || '').join('');
+    const gm = cand.groundingMetadata || {};
+    const sources = (gm.groundingChunks || []).map((c) => c.web).filter((w) => w?.uri).map((w) => ({ url: w.uri, title: w.title || w.uri }));
+    return { text, sources, searchHtml: gm.searchEntryPoint?.renderedContent || '' };
+  }
+
+  if (provider === 'groq') {
+    if (web) throw new Error('Web research needs Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
+    const d = await postJson('https://api.groq.com/openai/v1/chat/completions',
+      { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      { model, temperature: 0.7, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] },
+      provider);
+    return { text: d.choices?.[0]?.message?.content || '', sources: [], searchHtml: '' };
+  }
+
+  // Anthropic Claude
+  const messages = [{ role: 'user', content: user }];
+  const body = {
+    model, max_tokens: 16000, system, messages,
+    fallbacks: 'default',
+    output_config: { effort: web ? 'medium' : 'low' },
+  };
+  if (web) body.tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: 5 }];
+  let text = '';
+  const sources = [];
+  // A long search can pause mid-turn; send the partial answer back so Claude continues.
+  for (let round = 0; round < 3; round++) {
+    const d = await postJson('https://api.anthropic.com/v1/messages', ANTHROPIC_HEADERS(key), body, provider);
+    const part = readAnthropic(d);
+    text += part.text;
+    sources.push(...part.sources);
+    if (d.stop_reason !== 'pause_turn') break;
+    messages.push({ role: 'assistant', content: d.content });
+  }
+  return { text, sources, searchHtml: '' };
+}
+
+async function callProvider(settings, system, user) {
+  const { text } = await callProviderRich(settings, system, user);
   if (!text) throw new Error('The AI returned an empty answer. Please try again.');
   return text;
 }
@@ -372,4 +427,83 @@ export async function testProvider(settings) {
   const text = await callProvider(settings, 'Reply with a single JSON object and nothing else.', 'Return JSON: {"ok": true}');
   parseAiJson(text);
   return `Connected to ${PROVIDERS[provider].label.split(' (')[0]} using ${modelOf(settings)}.`;
+}
+
+/* ---------- research (company web search, or text the user pasted) ---------- */
+
+export const PASTE_LIMIT = 12000;
+
+/** Which providers can search the web themselves. */
+export function canWebResearch(settings) {
+  return ['gemini', 'anthropic'].includes(providerOf(settings));
+}
+
+export function buildResearchSystemPrompt() {
+  return [
+    'You are a research assistant for a business development manager at a recruitment firm (permanent, niche and leadership hiring, and contract staffing).',
+    'Find facts that show whether a company may need hiring help soon: open roles, hiring announcements, funding, expansion, new offices or products, leadership changes, layoffs or restructuring.',
+    'Rules:',
+    '- State ONLY facts found in the sources or the text provided. Never guess, estimate or fill gaps.',
+    '- Each fact: one short sentence, with a date when the source gives one, and the URL of the page it came from.',
+    '- Prefer the last 12 months. Leave out anything older than 24 months.',
+    '- About the person: only their professional role and what they have posted publicly about work. Nothing about private life, family, health, religion, politics or location beyond city.',
+    '- If nothing useful is found, return an empty facts list and say so in the summary. That is a good answer.',
+    '- Reply with a single JSON object and nothing else.',
+  ].join('\n');
+}
+
+const RESEARCH_JSON = 'Return JSON: {"summary": string (2 sentences max), "facts": [{"text": string, "kind": "hiring"|"funding"|"expansion"|"leadership"|"news"|"person"|"other", "date": string (e.g. "Mar 2026", or ""), "source_url": string (or "")}] (at most 8, most useful first), "opportunity": string (one sentence: the best reason to contact them now, or "" if none)}';
+
+export function buildResearchPrompt(contact, mode, pasted = '') {
+  const who = `Company: ${contact.company || 'unknown'}\nIndustry: ${contact.industry || 'unknown'}\nCity: ${contact.city || 'unknown'}\nContact: ${fullName(contact)}, ${contact.title || 'unknown title'}`;
+  if (mode === 'web') {
+    return `${who}\n\nSearch the public web for recent news and hiring signals about this company. Use company websites, careers pages, news sites and press releases. Do not open LinkedIn pages.\n\n${RESEARCH_JSON}`;
+  }
+  return `${who}\n\nThe user copied the text below from LinkedIn or a website (a post, a profile, a job ad or a careers page). Pull out the useful facts. The source_url is "" unless a URL appears in the text.\n\n--- PASTED TEXT ---\n${pasted}\n--- END ---\n\n${RESEARCH_JSON}`;
+}
+
+/** Clean what the model returned. Sources found by the search are kept separately. */
+export function normaliseResearch(obj, { mode, sources = [], searchHtml = '', provider = '' } = {}) {
+  const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+  const uniq = new Map();
+  for (const s of sources) if (s?.url && !uniq.has(s.url)) uniq.set(s.url, { url: s.url, title: str(s.title) || s.url });
+  const facts = (Array.isArray(obj?.facts) ? obj.facts : [])
+    .map((f) => {
+      const url = str(f?.source_url || f?.url);
+      return {
+        text: str(f?.text).slice(0, 240),
+        kind: FACT_KINDS[str(f?.kind).toLowerCase()] ? str(f.kind).toLowerCase() : 'other',
+        date: str(f?.date).slice(0, 20),
+        source: /^https?:\/\//i.test(url) ? { url, title: uniq.get(url)?.title || '' } : null,
+      };
+    })
+    .filter((f) => f.text)
+    .slice(0, 8);
+  return {
+    mode,
+    provider,
+    summary: str(obj?.summary).slice(0, 400),
+    opportunity: str(obj?.opportunity).slice(0, 300),
+    facts,
+    sources: [...uniq.values()].slice(0, 12),
+    searchHtml: String(searchHtml || ''),
+  };
+}
+
+/** Search the public web for the contact's company. Gemini or Claude only. */
+export async function researchCompany({ contact, settings }) {
+  if (providerOf(settings) === 'templates') throw new Error('Web research needs an AI provider. In Settings, choose Google Gemini (free) and add a key.');
+  if (!canWebResearch(settings)) throw new Error('Web research needs Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
+  if (!(contact.company || '').trim()) throw new Error('Add the company name first.');
+  const r = await callProviderRich(settings, buildResearchSystemPrompt(), buildResearchPrompt(contact, 'web'), { webSearch: true });
+  return normaliseResearch(parseAiJson(r.text), { mode: 'web', sources: r.sources, searchHtml: r.searchHtml, provider: providerOf(settings) });
+}
+
+/** Pull facts out of text the user copied from LinkedIn or a website. Any AI provider. */
+export async function researchFromText({ contact, text, settings }) {
+  if (providerOf(settings) === 'templates') throw new Error('Pulling facts out of text needs an AI provider. In Settings, choose Google Gemini (free) and add a key.');
+  const pasted = String(text || '').trim();
+  if (pasted.length < 20) throw new Error('Paste a bit more text first: a post, a profile or a job ad.');
+  const r = await callProviderRich(settings, buildResearchSystemPrompt(), buildResearchPrompt(contact, 'paste', pasted.slice(0, PASTE_LIMIT)));
+  return { ...normaliseResearch(parseAiJson(r.text), { mode: 'paste', provider: providerOf(settings) }), truncated: pasted.length > PASTE_LIMIT };
 }

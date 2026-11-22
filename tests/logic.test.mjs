@@ -5,10 +5,9 @@ import * as AI from '../src/lib/ai.js';
 
 let passed = 0;
 const failures = [];
-function test(name, fn) {
-  try { fn(); passed++; console.log(`  ok   ${name}`); }
-  catch (e) { failures.push(name); console.log(`  FAIL ${name}\n       ${e.message}`); }
-}
+const queue = [];
+const test = (name, fn) => queue.push([name, fn]);
+const section = (name) => queue.push([null, name]);
 
 const settings = { ...L.DEFAULT_SETTINGS, senderName: 'Sam Rao', managerEmail: 'Boss@TalentiFi.example.com' };
 // Thursday 12 Nov 2026, 10:00 local time.
@@ -17,7 +16,7 @@ let nextId = 1;
 const mk = (over = {}) => ({ id: nextId++, ...L.newContact({ firstName: 'Asha', lastName: 'Rao', title: 'Head of Talent Acquisition', company: 'Acme Fintech Pvt Ltd', email: `asha${nextId}@acme.example.com`, industry: 'Fintech', ...over }, THU), ...(over._state || {}) });
 const draft = (over = {}) => ({ subject: 'A question on niche hiring', body: 'Hello there', angle: 'Hard-to-fill roles', cc: '', ...over });
 
-console.log('\nCC rules');
+section('CC rules');
 test('manager is CC\'d on first-touch only', () => {
   assert.equal(L.defaultCc('first', settings), 'boss@talentifi.example.com');
   assert.equal(L.defaultCc('followup', settings), '');
@@ -33,7 +32,7 @@ test('CC is editable: the sent activity stores whatever CC the user left', () =>
   assert.equal(r2.activities[0].cc, '');
 });
 
-console.log('\nFirst-touch guard');
+section('First-touch guard');
 test('first send: step 1, in sequence, activity stored', () => {
   const r = L.applySent(mk(), draft({ kind: 'first' }), settings, THU, 0);
   assert.equal(r.ok, true);
@@ -74,7 +73,7 @@ test('first-touch needs a valid email', () => {
   assert.equal(L.applySent(c, draft({ kind: 'first' }), settings, THU, 0).ok, false);
 });
 
-console.log('\nStopping follow-ups');
+section('Stopping follow-ups');
 test('replied / meeting / bounced / optout / suppressed never get follow-ups', () => {
   for (const status of L.NO_FOLLOWUP_STATUSES) {
     const c = mk({ _state: { status, step: 1, nextFollowUpAt: '2026-11-01' } });
@@ -110,7 +109,7 @@ test('LinkedIn request is stored as an activity', () => {
   assert.equal(r.activities[0].note, 'Hi Asha');
 });
 
-console.log('\nSchedule');
+section('Schedule');
 test('gaps parse from text', () => {
   assert.deepEqual(L.parseGaps('3, 5, 7'), [3, 5, 7]);
   assert.deepEqual(L.parseGaps(' 2;4  x, 0, 6 '), [2, 4, 6]);
@@ -149,7 +148,7 @@ test('full sequence: step += 1 each send, then no_response after the last gap', 
   assert.equal(L.applySent(r.contact, draft(), settings, new Date(2026, 11, 7, 9), 0).ok, false);
 });
 
-console.log('\nThread and angles');
+section('Thread and angles');
 test('follow-up subject keeps the thread', () => {
   assert.equal(L.followUpSubject('Niche hiring at Acme'), 'Re: Niche hiring at Acme');
   assert.equal(L.followUpSubject('Re: RE: Niche hiring at Acme'), 'Re: Niche hiring at Acme');
@@ -212,7 +211,7 @@ test('prompts carry the rules, the pitch, the notes and the thread', () => {
   assert.match(AI.buildUserPrompt({ contact: c, kind: 'linkedin' }), /280 characters/);
 });
 
-console.log('\nAI parsing and errors');
+section('AI parsing and errors');
 test('robust JSON parsing', () => {
   assert.equal(AI.parseAiJson('{"subject":"Hi","body":"B"}').subject, 'Hi');
   assert.equal(AI.parseAiJson('```json\n{"subject":"Hi"}\n```').subject, 'Hi');
@@ -238,7 +237,7 @@ test('provider defaults and pacing', () => {
   assert.ok(AI.paceMs({ aiProvider: 'gemini' }) >= 4000);
 });
 
-console.log('\nDaily cap');
+section('Daily cap');
 test('sends today counts first emails and follow-ups on the local day only', () => {
   const acts = [
     { type: 'email_sent', kind: 'first', at: THU.toISOString() },
@@ -263,7 +262,7 @@ test('cap blocks sending and limits the first-email queue', () => {
   assert.equal(L.buildQueues(contacts, [...oneSent, ...oneSent], s, THU).first.length, 0);
 });
 
-console.log('\nToday queues');
+section('Today queues');
 test('first emails: new + valid email, best score first', () => {
   const hot = mk({ title: 'Chief Human Resources Officer', notes: 'They are hiring 20 engineers this quarter across teams.' });
   const cold = mk({ title: 'Analyst', industry: 'Logistics', company: 'Boxes' });
@@ -312,7 +311,7 @@ test('same-company conversation warning', () => {
   assert.equal(L.companyConversations(other, [talking, target, other]).length, 0);
 });
 
-console.log('\nImport, mapping and duplicates');
+section('Import, mapping and duplicates');
 const APOLLO = ['First Name', 'Last Name', 'Title', 'Company', 'Company Name for Emails', 'Email', 'Person Linkedin Url', 'Company Linkedin Url', 'Industry', 'City'];
 test('auto-maps Apollo headers', () => {
   assert.deepEqual(L.autoMapColumns(APOLLO), {
@@ -392,7 +391,7 @@ test('added activities include "researched" when notes exist', () => {
   assert.equal(L.applyEdit(mk({ notes: 'had' }), { notes: 'changed' }, THU).activities.length, 0);
 });
 
-console.log('\nScoring');
+section('Scoring');
 test('tiers: Hot >= 70, Warm 45-69, Cold below', () => {
   assert.equal(L.tierFor(70), 'hot');
   assert.equal(L.tierFor(69), 'warm');
@@ -423,7 +422,7 @@ test('score stays within 0-100 and explains itself', () => {
   assert.equal(low.tier, 'cold');
 });
 
-console.log('\nOutlook link');
+section('Outlook link');
 test('work Outlook deeplink carries to, cc, subject and body', () => {
   const link = L.outlookLink('outlook_work', { to: 'a@b.example.com', cc: 'boss@x.example.com', subject: 'Hi & hello', body: 'Line 1\nLine 2 100%' });
   const u = new URL(link);
@@ -441,7 +440,7 @@ test('no CC parameter when CC is empty; Outlook.com and mailto variants', () => 
   assert.ok(m.startsWith('mailto:a%40b.example.com?cc=c%40d.example.com&subject=Hi%20there&body=x%0D%0Ay'));
 });
 
-console.log('\nDashboard stats');
+section('Dashboard stats');
 test('stats are computed from activities, with angle attribution', () => {
   const c1 = { id: 1, ...L.newContact({ firstName: 'A', email: 'a@x.example.com', industry: 'Fintech', campaign: 'C1' }, THU) };
   const c2 = { id: 2, ...L.newContact({ firstName: 'B', email: 'b@x.example.com', industry: 'Fintech', campaign: 'C1' }, THU) };
@@ -515,7 +514,7 @@ test('follow-ups due today tile', () => {
   assert.equal(L.computeStats([due], [], {}, THU).tiles.followUpsDue, 1);
 });
 
-console.log('\nExport');
+section('Export');
 test('CSV export quotes commas, quotes and line breaks', () => {
   const csv = L.contactsToCsv([{ ...L.newContact({ firstName: 'A', company: 'Acme, Inc', notes: 'said "hi"\nthen left', email: 'a@x.example.com' }) }]);
   const lines = csv.split('\r\n');
@@ -524,5 +523,145 @@ test('CSV export quotes commas, quotes and line breaks', () => {
   assert.ok(csv.includes('"said ""hi""\nthen left"'));
 });
 
+section('AI research');
+test('source domain', () => {
+  assert.equal(L.sourceDomain('https://www.Example.com/news/a?b=1'), 'example.com');
+  assert.equal(L.sourceDomain('not a url'), '');
+});
+test('research is stored on the contact (not the notes) and logged', () => {
+  const c = mk({ notes: 'mine' });
+  const r = L.applyResearch(c, { mode: 'web', summary: 's', facts: [{ text: 'Hiring 20 engineers', kind: 'hiring' }] }, THU);
+  assert.equal(r.contact.notes, 'mine');
+  assert.equal(r.contact.research.at, THU.toISOString());
+  assert.equal(r.activities[0].type, 'ai_research');
+  assert.equal(r.activities[0].facts, 1);
+});
+test('fresh research is shared with colleagues at the same company, without personal facts', () => {
+  const researched = L.applyResearch(mk({ firstName: 'Ravi', company: 'Acme Fintech Ltd' }), {
+    mode: 'web', facts: [{ text: 'Raised Series B', kind: 'funding' }, { text: 'Ravi posted about burnout', kind: 'person' }],
+  }, THU).contact;
+  const colleague = mk({ firstName: 'Zoya', company: 'ACME Fintech Pvt. Ltd.' });
+  const shared = L.companyResearchFor(colleague, [researched, colleague], THU);
+  assert.equal(shared.sharedFrom, 'Ravi Rao');
+  assert.deepEqual(shared.facts.map((f) => f.text), ['Raised Series B']);
+  // Own research comes back whole.
+  assert.equal(L.companyResearchFor(researched, [researched], THU).facts.length, 2);
+  // Stale after 14 days.
+  assert.equal(L.companyResearchFor(colleague, [researched, colleague], new Date(2026, 10, 27, 10)), null);
+  // Pasted research is personal to that contact and never shared.
+  const pasted = L.applyResearch(mk({ company: 'Beta Bank' }), { mode: 'paste', facts: [{ text: 'x', kind: 'hiring' }] }, THU).contact;
+  assert.equal(L.companyResearchFor(mk({ company: 'Beta Bank' }), [pasted], THU), null);
+});
+test('chosen facts are appended to notes once, with date and source', () => {
+  const facts = [
+    { text: 'Hiring 20 backend engineers', date: 'Oct 2026', source: { url: 'https://www.acme.example.com/careers' } },
+    { text: 'Opened a Pune office', date: '', source: null },
+  ];
+  const once = L.notesWithFacts('Met at a meetup.', facts);
+  assert.equal(once, 'Met at a meetup.\n- Hiring 20 backend engineers (Oct 2026, acme.example.com)\n- Opened a Pune office');
+  assert.equal(L.notesWithFacts(once, facts), once);
+  assert.equal(L.notesWithFacts('', [facts[1]]), '- Opened a Pune office');
+});
+test('research prompts: facts only, no LinkedIn scraping, no private life', () => {
+  const sys = AI.buildResearchSystemPrompt();
+  assert.match(sys, /ONLY facts found/);
+  assert.match(sys, /Never guess/);
+  assert.match(sys, /private life/);
+  const web = AI.buildResearchPrompt(mk(), 'web');
+  assert.match(web, /Do not open LinkedIn pages/);
+  assert.match(web, /Acme Fintech/);
+  const paste = AI.buildResearchPrompt(mk(), 'paste', 'We are hiring 5 QA engineers in Pune');
+  assert.match(paste, /hiring 5 QA engineers/);
+});
+test('research output is cleaned: kinds, URLs, limits', () => {
+  const r = AI.normaliseResearch({
+    summary: ' Growing fast. ',
+    opportunity: 'They are hiring QA.',
+    facts: [
+      { text: 'Hiring QA', kind: 'HIRING', date: 'Oct 2026', source_url: 'https://a.example.com/jobs' },
+      { text: 'Something', kind: 'weird', source_url: 'javascript:alert(1)' },
+      { text: '' },
+      ...Array.from({ length: 10 }, (_, i) => ({ text: `f${i}` })),
+    ],
+  }, { mode: 'web', sources: [{ url: 'https://a.example.com/jobs', title: 'Jobs' }, { url: 'https://a.example.com/jobs', title: 'dup' }] });
+  assert.equal(r.summary, 'Growing fast.');
+  assert.equal(r.facts.length, 8);
+  assert.equal(r.facts[0].kind, 'hiring');
+  assert.deepEqual(r.facts[0].source, { url: 'https://a.example.com/jobs', title: 'Jobs' });
+  assert.equal(r.facts[1].kind, 'other');
+  assert.equal(r.facts[1].source, null);
+  assert.equal(r.sources.length, 1);
+});
+test('web research only on Gemini or Claude', () => {
+  assert.equal(AI.canWebResearch({ aiProvider: 'gemini' }), true);
+  assert.equal(AI.canWebResearch({ aiProvider: 'anthropic' }), true);
+  assert.equal(AI.canWebResearch({ aiProvider: 'groq' }), false);
+  assert.equal(AI.canWebResearch({ aiProvider: 'templates' }), false);
+});
+
+// Provider calls with a fake fetch (no network).
+async function withFetch(fake, fn) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return fake(calls.length); };
+  try { return await fn(calls); } finally { globalThis.fetch = real; }
+}
+const json = (obj, status = 200) => ({ ok: status < 400, status, json: async () => obj });
+const RESEARCH_TEXT = '```json\n{"summary":"Hiring.","facts":[{"text":"Hiring 12 engineers","kind":"hiring","date":"Oct 2026","source_url":"https://acme.example.com/careers"}],"opportunity":"Open engineering roles."}\n```';
+
+test('Gemini web research sends the Google Search tool and reads grounding sources', () => withFetch(
+  () => json({ candidates: [{ content: { parts: [{ text: RESEARCH_TEXT }] }, groundingMetadata: {
+    groundingChunks: [{ web: { uri: 'https://acme.example.com/careers', title: 'acme.example.com' } }],
+    searchEntryPoint: { renderedContent: '<div>chips</div>' } } }] }),
+  async (calls) => {
+    const r = await AI.researchCompany({ contact: mk(), settings: { aiProvider: 'gemini', aiKey: 'k' } });
+    assert.deepEqual(calls[0].body.tools, [{ googleSearch: {} }]);
+    assert.equal(calls[0].body.generationConfig.responseMimeType, undefined);
+    assert.equal(r.facts[0].text, 'Hiring 12 engineers');
+    assert.equal(r.sources[0].url, 'https://acme.example.com/careers');
+    assert.equal(r.searchHtml, '<div>chips</div>');
+    assert.equal(r.mode, 'web');
+  }));
+test('Claude web research uses the web search tool and continues after pause_turn', () => withFetch(
+  (n) => n === 1
+    ? json({ stop_reason: 'pause_turn', content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://news.example.com/a', title: 'News' }] }] })
+    : json({ stop_reason: 'end_turn', content: [{ type: 'text', text: RESEARCH_TEXT, citations: [{ type: 'web_search_result_location', url: 'https://acme.example.com/careers', title: 'Careers' }] }] }),
+  async (calls) => {
+    const r = await AI.researchCompany({ contact: mk(), settings: { aiProvider: 'anthropic', aiKey: 'k' } });
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0].body.tools, [{ type: 'web_search_20260209', name: 'web_search', max_uses: 5 }]);
+    assert.equal(calls[0].body.model, 'claude-opus-5-5');
+    assert.equal(calls[0].init.headers['anthropic-dangerous-direct-browser-access'], 'true');
+    assert.equal(calls[1].body.messages.at(-1).role, 'assistant');
+    assert.deepEqual(r.sources.map((s) => s.url), ['https://news.example.com/a', 'https://acme.example.com/careers']);
+    assert.equal(r.facts[0].source.title, 'Careers');
+  }));
+test('Claude refusal and rate limits give friendly errors', async () => {
+  await withFetch(() => json({ stop_reason: 'refusal', content: [] }), () =>
+    assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'anthropic', aiKey: 'k' } }), /declined/));
+  await withFetch(() => json({ error: { message: 'slow down' } }, 429), () =>
+    assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'gemini', aiKey: 'k' } }), /rate limit/i));
+});
+test('pasted text works with any AI provider, is capped, and never sends a search tool', () => withFetch(
+  () => json({ choices: [{ message: { content: RESEARCH_TEXT } }] }),
+  async (calls) => {
+    const r = await AI.researchFromText({ contact: mk(), text: 'x'.repeat(AI.PASTE_LIMIT + 50), settings: { aiProvider: 'groq', aiKey: 'k' } });
+    assert.equal(r.mode, 'paste');
+    assert.equal(r.truncated, true);
+    assert.equal(calls[0].body.tools, undefined);
+    assert.ok(!calls[0].body.messages[1].content.includes('x'.repeat(AI.PASTE_LIMIT + 1)));
+  }));
+test('research needs an AI provider and a company', async () => {
+  await assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'templates' } }), /Gemini/);
+  await assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'groq', aiKey: 'k' } }), /Gemini|paste/);
+  await assert.rejects(AI.researchCompany({ contact: mk({ company: '' }), settings: { aiProvider: 'gemini', aiKey: 'k' } }), /company/);
+  await assert.rejects(AI.researchFromText({ contact: mk(), text: 'short', settings: { aiProvider: 'gemini', aiKey: 'k' } }), /Paste/);
+});
+
+for (const [name, fn] of queue) {
+  if (name === null) { console.log(`\n${fn}`); continue; }
+  try { await fn(); passed++; console.log(`  ok   ${name}`); }
+  catch (e) { failures.push(name); console.log(`  FAIL ${name}\n       ${e.message}`); }
+}
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) { console.log('Failed:\n - ' + failures.join('\n - ')); process.exit(1); }
