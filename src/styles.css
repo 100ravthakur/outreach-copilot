@@ -54,11 +54,11 @@
   --card-pad: 20px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Dark theme: chosen in Settings → Appearance, or "Match my computer" with the OS in dark mode. */
+:root[data-theme="dark"] {
     --bg: #0b0b10;
     --surface: #14151b;
     --surface-2: #1c1d26;
@@ -93,6 +93,45 @@
     --focus: #b79bff;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg: #0b0b10;
+    --surface: #14151b;
+    --surface-2: #1c1d26;
+    --border: #24252f;
+    --border-strong: #343645;
+    --text: #ececf3;
+    --muted: #9d9db1;
+    --accent: #9b72ff;
+    --accent-2: #c4b0ff;
+    --accent-text: #ffffff;
+    --accent-soft: #221837;
+    --hero: linear-gradient(140deg, #7c4dff 0%, #6d28d9 60%, #5b21b6 100%);
+
+    --blue: #7fa8ff;
+    --blue-soft: #121c33;
+    --purple: #b79bff;
+    --purple-soft: #221837;
+    --green: #6fd6a0;
+    --green-soft: #0d1f16;
+    --amber: #f2bd62;
+    --amber-soft: #261a08;
+    --red: #ff8f87;
+    --red-soft: #2d1413;
+    --slate: #a9bdd8;
+    --slate-soft: #161d29;
+
+    --series-1: #9b72ff;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --chart-grid: #23242e;
+
+    --focus: #b79bff;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
   }
 }
 

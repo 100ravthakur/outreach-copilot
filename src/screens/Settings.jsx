@@ -94,6 +94,15 @@ export default function Settings({ store }) {
       </header>
 
       <section className="card">
+        <h2>Appearance</h2>
+        <div className="chips" role="radiogroup" aria-label="Theme">
+          {[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my computer']].map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={(form.theme || 'light') === v} className={`chip${(form.theme || 'light') === v ? ' on' : ''}`} onClick={() => set({ theme: v })}>{label}</button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
         <h2>About you</h2>
         <div className="grid3">
           <Field label="Your name"><input type="text" value={form.senderName} onChange={(e) => set({ senderName: e.target.value })} autoComplete="name" /></Field>

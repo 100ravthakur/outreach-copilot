@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS = {
   signature: '',
   pitch: DEFAULT_PITCH,
   pauseCompanyOnReply: true,
+  theme: 'light',
   icpBest: 'Fintech, BFSI, Banking, Insurance, NBFC, Financial services, Payments, Lending, Wealth',
   icpGood: 'Technology, Software, SaaS, IT services, Internet, Cloud, Cybersecurity, Analytics, GCC',
   aiProvider: 'templates',

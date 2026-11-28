@@ -80,6 +80,12 @@ export default function App() {
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
+  // Theme: light unless the user picks Dark or "Match my computer" in Settings.
+  const theme = data?.settings?.theme || 'light';
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('oc-theme', theme); } catch { /* private mode: fine */ }
+  }, [theme]);
   useEffect(() => {
     const onHash = () => { setRoute(routeFromHash()); window.scrollTo({ top: 0 }); };
     window.addEventListener('hashchange', onHash);
