@@ -593,7 +593,8 @@ export function computeStats(contacts, activities, filters = {}, now = new Date(
   if (days > 0) { since = addDays(now, -(days - 1)); since.setHours(0, 0, 0, 0); }
 
   const scopedAll = activities.filter((a) => inScope(byId.get(a.contactId))).sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  const acts = scopedAll.filter((a) => !since || new Date(a.at) >= since);
+  const until = new Date(now); until.setHours(23, 59, 59, 999);
+  const acts = scopedAll.filter((a) => (!since || new Date(a.at) >= since) && new Date(a.at) <= until);
   const of = (type) => acts.filter((a) => a.type === type);
 
   const firstEmails = acts.filter((a) => a.type === 'email_sent' && a.kind === 'first');
@@ -619,7 +620,29 @@ export function computeStats(contacts, activities, filters = {}, now = new Date(
     researched: distinct(of('researched')),
     bounces: distinct(of('bounce')),
     optouts: distinct(of('optout')),
+    emailsSent: firstEmails.length + followUps.length,
+    activeAccounts: new Set(scopedContacts.filter(inConversation).map((c) => normaliseCompany(c.company) || `#${c.id}`)).size,
   };
+
+  // Latest reply per contact in the period, by sentiment.
+  const lastReply = new Map();
+  for (const a of replies) lastReply.set(a.contactId, a.sentiment || 'neutral');
+  const replyBreakdown = { positive: 0, neutral: 0, negative: 0 };
+  for (const v of lastReply.values()) replyBreakdown[v in replyBreakdown ? v : 'neutral']++;
+
+  // Same-length period just before this one, for the trend chips.
+  let trend = null;
+  if (days > 0 && !filters._previous) {
+    const prev = computeStats(contacts, activities, { ...filters, _previous: true }, addDays(now, -days)).tiles;
+    const change = (cur, old) => (old > 0 ? Math.round(((cur - old) / old) * 1000) / 10 : null);
+    trend = {
+      emailsSent: change(tiles.emailsSent, prev.emailsSent),
+      replies: change(tiles.replies, prev.replies),
+      meetings: change(tiles.meetings, prev.meetings),
+      replyRate: prev.firstEmails > 0 ? Math.round((tiles.replyRate - prev.replyRate) * 10) / 10 : null,
+      added: change(tiles.added, prev.added),
+    };
+  }
 
   const funnel = [
     { label: 'Contacts added', value: tiles.added },
@@ -653,7 +676,7 @@ export function computeStats(contacts, activities, filters = {}, now = new Date(
     .sort((a, b) => b.emailed - a.emailed || b.replies - a.replies);
 
   const angles = angleStats(scopedAll, since);
-  return { tiles, funnel, perDay, byIndustry, angles };
+  return { tiles, funnel, perDay, byIndustry, angles, replyBreakdown, trend };
 }
 
 /**
@@ -879,4 +902,34 @@ export function buildAccounts(contacts, activities, settings = DEFAULT_SETTINGS,
       state: inTalks ? 'talking' : paused ? 'paused' : active ? 'active' : 'done',
     };
   });
+}
+
+/* ---------- campaigns ---------- */
+
+/** One row per campaign (import batch): contacts, emailed, sent, replies, meetings, reply rate. */
+export function campaignStats(contacts, activities) {
+  const byId = new Map(contacts.map((c) => [c.id, c]));
+  const rows = new Map();
+  const row = (name) => {
+    if (!rows.has(name)) rows.set(name, { campaign: name, contacts: 0, emailed: 0, sent: 0, replied: new Set(), meetings: new Set(), createdAt: null, lastActivityAt: null });
+    return rows.get(name);
+  };
+  for (const c of contacts) {
+    const r = row(clean(c.campaign) || 'No campaign');
+    r.contacts++;
+    if ((c.step || 0) > 0) r.emailed++;
+    if (!r.createdAt || String(c.createdAt) < r.createdAt) r.createdAt = String(c.createdAt);
+  }
+  for (const a of activities) {
+    const c = byId.get(a.contactId);
+    if (!c) continue;
+    const r = row(clean(c.campaign) || 'No campaign');
+    if (!r.lastActivityAt || a.at > r.lastActivityAt) r.lastActivityAt = a.at;
+    if (isOutbound(a)) r.sent++;
+    if (a.type === 'reply') r.replied.add(a.contactId);
+    if (a.type === 'meeting') r.meetings.add(a.contactId);
+  }
+  return [...rows.values()]
+    .map((r) => ({ ...r, replies: r.replied.size, meetings: r.meetings.size, replyRate: pct(r.replied.size, r.emailed), replied: undefined }))
+    .sort((a, b) => String(b.lastActivityAt || b.createdAt).localeCompare(String(a.lastActivityAt || a.createdAt)));
 }

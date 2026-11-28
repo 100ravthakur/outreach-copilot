@@ -54,7 +54,8 @@ AI rules: never invent facts about the prospect; use only the contact's research
 - No `window.alert` / `confirm` / `prompt`. Use `ConfirmButton` or an in-page notice.
 - Plain wording in the UI ("I sent it", not "Submit"). Must work at 400px wide with visible focus states.
 - Colours only through the CSS tokens at the top of `src/styles.css`.
-- Section colours via `data-kind`: `first` blue, `followup` purple, `linkedin` green, `reply` amber (cards, Today tabs). Dashboard tiles use `tone-*` classes.
+- Look: purple brand (`--accent`, `--hero` gradient), floating sidebar and top bar, 20px card radius. Dashboard (`#dashboard`) is the landing page. Motion lives at the end of `styles.css` inside `prefers-reduced-motion: no-preference`; numbers count up via `useCountUp` in Dashboard. Chart series colours `--series-1..3` are validated for colour-blind separation; keep them.
+- Section colours via `data-kind`: `first` purple, `followup` blue, `linkedin` green, `reply` amber (cards, Today tabs). Dashboard tiles use `tone-*` classes.
 - Example data must stay fictional (`example.com` addresses, invented companies).
 
 ## Roadmap

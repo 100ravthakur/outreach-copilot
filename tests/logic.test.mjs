@@ -736,6 +736,50 @@ test('accounts group contacts by company with progress, next follow-up and resea
   assert.equal(accounts.find((a) => a.key === 'beta bank').state, 'paused');
 });
 
+section('Dashboard 2');
+test('emails sent, reply breakdown and active accounts', () => {
+  const a = { id: 1, ...L.newContact({ firstName: 'A', company: 'Acme', email: 'a@x.example.com', campaign: 'Nov' }, THU) };
+  const b = { id: 2, ...L.newContact({ firstName: 'B', company: 'Acme Ltd', email: 'b@x.example.com', campaign: 'Nov' }, THU) };
+  const c = { id: 3, ...L.newContact({ firstName: 'C', company: 'Beta', email: 'c@x.example.com', campaign: 'Dec' }, THU) };
+  let contacts = [a, b, c];
+  const acts = [];
+  const commit = (r) => { contacts = contacts.map((x) => (x.id === r.contact.id ? r.contact : x)); acts.push(...r.activities); };
+  const get = (id) => contacts.find((x) => x.id === id);
+  const D = (d) => new Date(2026, 10, d, 10);
+  commit(L.applySent(get(1), draft({ kind: 'first' }), settings, D(10), 0));
+  commit(L.applySent(get(2), draft({ kind: 'first' }), settings, D(10), 1));
+  commit(L.applySent(get(3), draft({ kind: 'first' }), settings, D(11), 0));
+  commit(L.applySent(get(3), draft({ subject: '' }), settings, D(12), 0));
+  commit(L.applyReply(get(1), 'neutral', D(11)));
+  commit(L.applyReply(get(1), 'positive', D(12)));
+  commit(L.applyReply(get(2), 'negative', D(12)));
+  const st = L.computeStats(contacts, acts, {}, THU);
+  assert.equal(st.tiles.emailsSent, 4);
+  assert.deepEqual(st.replyBreakdown, { positive: 1, neutral: 0, negative: 1 });
+  assert.equal(st.tiles.activeAccounts, 1);
+  assert.equal(st.trend, null);
+
+  const camps = L.campaignStats(contacts, acts);
+  const nov = camps.find((r) => r.campaign === 'Nov');
+  assert.deepEqual([nov.contacts, nov.emailed, nov.sent, nov.replies, nov.replyRate], [2, 2, 2, 2, 100]);
+  const dec = camps.find((r) => r.campaign === 'Dec');
+  assert.deepEqual([dec.sent, dec.replies, dec.replyRate], [2, 0, 0]);
+});
+test('trend compares with the period just before', () => {
+  const c = { id: 9, ...L.newContact({ firstName: 'T', email: 't@x.example.com' }, THU) };
+  const acts = [
+    { contactId: 9, type: 'email_sent', kind: 'first', at: new Date(2026, 10, 3, 10).toISOString() },
+    { contactId: 9, type: 'email_sent', kind: 'followup', at: new Date(2026, 10, 4, 10).toISOString() },
+    { contactId: 9, type: 'email_sent', kind: 'followup', at: new Date(2026, 10, 10, 10).toISOString() },
+    { contactId: 9, type: 'email_sent', kind: 'followup', at: new Date(2026, 10, 11, 10).toISOString() },
+    { contactId: 9, type: 'email_sent', kind: 'followup', at: new Date(2026, 10, 12, 10).toISOString() },
+  ];
+  const st = L.computeStats([c], acts, { days: 7 }, THU); // 6-12 Nov vs 30 Oct-5 Nov
+  assert.equal(st.tiles.emailsSent, 3);
+  assert.equal(st.trend.emailsSent, 50);
+  assert.equal(st.trend.replies, null);
+});
+
 for (const [name, fn] of queue) {
   if (name === null) { console.log(`\n${fn}`); continue; }
   try { await fn(); passed++; console.log(`  ok   ${name}`); }

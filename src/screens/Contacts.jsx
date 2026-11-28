@@ -17,7 +17,14 @@ const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.local
 
 export default function Contacts({ store }) {
   const { contacts, settings, reload } = store;
-  const [q, setQ] = useState('');
+  // The top bar search opens #contacts?q=...
+  const hashQuery = () => { const m = window.location.hash.match(/[?&]q=([^&]*)/); return m ? decodeURIComponent(m[1]) : ''; };
+  const [q, setQ] = useState(hashQuery);
+  useEffect(() => {
+    const onHash = () => { const h = hashQuery(); if (h) setQ(h); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [status, setStatus] = useState('');
   const [tier, setTier] = useState('');
   const [industry, setIndustry] = useState('');
