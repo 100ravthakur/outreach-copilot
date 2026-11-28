@@ -16,7 +16,7 @@ const SORTS = {
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 export default function Contacts({ store }) {
-  const { contacts, reload } = store;
+  const { contacts, settings, reload } = store;
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [tier, setTier] = useState('');
@@ -27,7 +27,7 @@ export default function Contacts({ store }) {
   const [selected, setSelected] = useState(() => new Set());
   const [openId, setOpenId] = useState(null);
 
-  const scored = useMemo(() => contacts.map((c) => ({ ...c, _score: L.scoreContact(c) })), [contacts]);
+  const scored = useMemo(() => contacts.map((c) => ({ ...c, _score: L.scoreContact(c, settings) })), [contacts, settings]);
   const industries = useMemo(() => uniq(contacts.map((c) => c.industry)), [contacts]);
   const campaigns = useMemo(() => uniq(contacts.map((c) => c.campaign)), [contacts]);
 

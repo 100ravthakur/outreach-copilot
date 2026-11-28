@@ -22,7 +22,7 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 - `src/lib/ai.js` : the ONLY file that calls an AI provider. Providers (templates, Gemini, Groq, Anthropic), prompts, JSON parsing, friendly errors, templates.
 - `src/actions.js` : glue. Re-reads the contact from storage, runs a `logic.js` rule, commits contact + activities.
 - `src/App.jsx` : shell, nav, hash routing, loads all data and passes `store` down.
-- `src/screens/` : `Today`, `Contacts`, `Import`, `Dashboard`, `Settings`.
+- `src/screens/` : `Today`, `Contacts`, `Accounts`, `Import`, `Dashboard`, `Settings`.
 - `src/components/` : `EmailCard`, `LinkedInCard`, `ContactDrawer`, `ResearchPanel` (AI research review), `ui` (pills, in-page confirm, fields).
 - `tests/logic.test.mjs` : one test per rule below, plus import/dedupe, column mapping, Outlook link, stats and angle attribution.
 
@@ -43,6 +43,8 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 7. Every send / reply / meeting / bounce / opt-out / LinkedIn action is stored as an activity; the dashboard is computed from activities.
 
 Research rules (tests in "AI research"): research is stored on `contact.research`, never written into notes until the user ticks facts and adds them; web research only via Gemini (`googleSearch` tool) or Claude (`web_search_20260209`); never fetch or scrape LinkedIn (the user pastes text instead); facts only from sources, each with its URL; nothing about private life; web research is shared with same-company contacts for 14 days, minus `kind: person` facts; pasted research is never shared.
+
+Company pause: a reply or meeting pauses colleagues at the same normalised company who are `new` or `in_sequence` (status `paused`, which gets no emails); `companyResume` restores them, overdue follow-ups due today. Providers: templates, OpenAI (Responses API, `gpt-6.2-sol`), Gemini, Groq, Claude; web research on OpenAI, Gemini, Claude.
 
 AI rules: never invent facts about the prospect; use only the contact's research notes; thin notes mean a role-based angle and `low_evidence: true`; one 15-20 minute meeting CTA.
 

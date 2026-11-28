@@ -27,8 +27,27 @@ export async function markReplySent(contactId, draft) {
   return r;
 }
 
-export const logReply = (id, sentiment) => run(id, (c) => L.applyReply(c, sentiment));
-export const logMeeting = (id) => run(id, (c) => L.applyMeeting(c));
+/** After a reply or meeting, pause everyone else at that company (if the setting is on). */
+async function pauseColleagues(r) {
+  if (!r.ok) return r;
+  const settings = await db.getSettings();
+  if (settings.pauseCompanyOnReply === false) return { ...r, paused: 0 };
+  const updates = L.companyPause(r.contact, await db.allContacts());
+  for (const u of updates) await db.commit(u.contact, u.activities);
+  return { ...r, paused: updates.length };
+}
+
+export const logReply = async (id, sentiment) => pauseColleagues(await run(id, (c) => L.applyReply(c, sentiment)));
+export const logMeeting = async (id) => pauseColleagues(await run(id, (c) => L.applyMeeting(c)));
+
+/** Put everyone paused at this contact's company back in the queue. */
+export async function resumeCompany(contactId) {
+  const contact = await db.getContact(contactId);
+  if (!contact) return { ok: false, reason: 'That contact no longer exists.', resumed: 0 };
+  const updates = L.companyResume(contact, await db.allContacts());
+  for (const u of updates) await db.commit(u.contact, u.activities);
+  return { ok: true, resumed: updates.length };
+}
 export const logBounce = (id) => run(id, (c) => L.applyBounce(c));
 export const logOptOut = (id) => run(id, (c) => L.applyOptOut(c));
 export const neverEmail = (id) => run(id, (c) => L.applySuppress(c));

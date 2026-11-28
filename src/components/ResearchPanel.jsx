@@ -66,7 +66,7 @@ export default function ResearchPanel({ contact, store, onUseForEmail }) {
     <div className="research">
       <div className="actions">
         <button type="button" className="btn primary" disabled={!!busy || !canWeb || !company} onClick={searchWeb}
-          title={!canWeb ? 'Needs Google Gemini (free) or Claude in Settings' : !company ? 'Add the company name first' : ''}>
+          title={!canWeb ? 'Needs OpenAI, Google Gemini (free) or Claude in Settings' : !company ? 'Add the company name first' : ''}>
           {busy === 'web' ? 'Searching the web…' : `Search the web for ${company || 'the company'}`}
         </button>
         <button type="button" className="btn" disabled={!!busy || !hasAi} aria-expanded={pasteOpen} onClick={() => setPasteOpen((v) => !v)}>
@@ -74,7 +74,7 @@ export default function ResearchPanel({ contact, store, onUseForEmail }) {
         </button>
       </div>
       {!hasAi && <p className="muted">Research needs an AI provider. In <a href="#settings">Settings</a>, choose Google Gemini (free) and add a key.</p>}
-      {hasAi && !canWeb && <p className="muted">Your provider cannot search the web. Pasting text works; for web search choose Gemini or Claude in <a href="#settings">Settings</a>.</p>}
+      {hasAi && !canWeb && <p className="muted">Your provider cannot search the web. Pasting text works; for web search choose OpenAI, Gemini or Claude in <a href="#settings">Settings</a>.</p>}
 
       {pasteOpen && (
         <div className="paste">

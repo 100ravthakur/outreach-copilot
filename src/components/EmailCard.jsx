@@ -15,7 +15,7 @@ export function ContactHeader({ contact, contacts, extra }) {
         <ScorePill score={score} />
         {extra}
       </div>
-      <p className="muted">{[contact.title, contact.company, contact.industry].filter(Boolean).join(' · ') || 'No title or company'}</p>
+      <p className="muted">{[contact.title, contact.company, contact.industry, contact.phone].filter(Boolean).join(' · ') || 'No title or company'}</p>
       {contact.notes
         ? <p className="notes"><strong>Research notes:</strong> {contact.notes}</p>
         : <p className="notes muted">No research notes yet. Add some in Contacts to get a more specific email.</p>}

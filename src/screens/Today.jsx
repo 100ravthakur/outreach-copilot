@@ -30,7 +30,7 @@ function ReplyLogger({ store }) {
   const log = async (c, outcome, label) => {
     setError('');
     const r = await actions.logOutcome(c.id, outcome);
-    if (r.ok) { setFlash(`Logged for ${L.fullName(c)}: ${label}. Follow-ups stopped.`); setQ(''); }
+    if (r.ok) { setFlash(`Logged for ${L.fullName(c)}: ${label}. Follow-ups stopped${r.paused ? `; ${r.paused} other${r.paused === 1 ? '' : 's'} at ${c.company} paused` : ''}.`); setQ(''); }
     else setError(r.reason);
     reload();
   };

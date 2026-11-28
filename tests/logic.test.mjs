@@ -82,7 +82,7 @@ test('replied / meeting / bounced / optout / suppressed never get follow-ups', (
     const q = L.buildQueues([c], [], settings, THU);
     assert.equal(q.followups.length, 0, status);
   }
-  assert.deepEqual([...L.NO_FOLLOWUP_STATUSES].sort(), ['bounced', 'meeting', 'optout', 'replied', 'suppressed']);
+  assert.deepEqual([...L.NO_FOLLOWUP_STATUSES].sort(), ['bounced', 'meeting', 'optout', 'paused', 'replied', 'suppressed']);
 });
 test('each outcome clears the scheduled follow-up and logs an activity', () => {
   const sent = L.applySent(mk(), draft({ kind: 'first' }), settings, THU, 0).contact;
@@ -316,8 +316,18 @@ const APOLLO = ['First Name', 'Last Name', 'Title', 'Company', 'Company Name for
 test('auto-maps Apollo headers', () => {
   assert.deepEqual(L.autoMapColumns(APOLLO), {
     firstName: 'First Name', lastName: 'Last Name', fullName: '', title: 'Title', company: 'Company',
-    email: 'Email', linkedin: 'Person Linkedin Url', industry: 'Industry', city: 'City', notes: '',
+    email: 'Email', linkedin: 'Person Linkedin Url', industry: 'Industry', city: 'City', phone: '', notes: '',
   });
+});
+test('auto-maps the daily data set: company, POC, title, LinkedIn, email, contact, remarks', () => {
+  const headers = ['Company Name', 'POC Name', 'POC Title', 'LinkedIn', 'Email', 'Contact', 'Remarks'];
+  const m = L.autoMapColumns(headers);
+  assert.deepEqual([m.company, m.fullName, m.title, m.linkedin, m.email, m.phone, m.notes], headers);
+  const { toAdd } = L.importRows([{ 'Company Name': 'Acme Bank', 'POC Name': 'Asha Rao', 'POC Title': 'CHRO', LinkedIn: 'https://linkedin.com/in/asha', Email: 'asha@acme.example.com', Contact: '+91 98200 00000', Remarks: 'Opening a Pune tech centre' }], m, [], 'Day 1', THU);
+  assert.equal(toAdd[0].firstName, 'Asha');
+  assert.equal(toAdd[0].phone, '+91 98200 00000');
+  assert.equal(toAdd[0].notes, 'Opening a Pune tech centre');
+  assert.ok(L.contactsToCsv(toAdd).includes('+91 98200 00000'));
 });
 test('auto-maps other common headers', () => {
   const m = L.autoMapColumns(['Full Name', 'Designation', 'Organization', 'E-mail Address', 'LinkedIn', 'Sector', 'Location', 'Notes']);
@@ -412,7 +422,7 @@ test('seniority, function, industry and evidence all move the score', () => {
   assert.ok(s({ ...base, title: 'Head of HR', notes: 'They are hiring 30 engineers after new funding.' }) > s({ ...base, title: 'Head of HR', notes: 'Met at an event in Pune last month, friendly.' }));
 });
 test('score stays within 0-100 and explains itself', () => {
-  const top = L.scoreContact(L.newContact({ title: 'Chief Human Resources Officer', industry: 'Fintech', notes: 'Hiring 40 engineers this quarter after Series B funding.' }));
+  const top = L.scoreContact(L.newContact({ title: 'Chief Human Resources Officer', industry: 'Fintech', email: 'cfo@x.example.com', notes: 'Hiring 40 engineers this quarter after Series B funding.' }));
   assert.equal(top.score, 100);
   assert.equal(top.tier, 'hot');
   assert.ok(top.reasons.length >= 4);
@@ -656,6 +666,74 @@ test('research needs an AI provider and a company', async () => {
   await assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'groq', aiKey: 'k' } }), /Gemini|paste/);
   await assert.rejects(AI.researchCompany({ contact: mk({ company: '' }), settings: { aiProvider: 'gemini', aiKey: 'k' } }), /company/);
   await assert.rejects(AI.researchFromText({ contact: mk(), text: 'short', settings: { aiProvider: 'gemini', aiKey: 'k' } }), /Paste/);
+});
+
+section('Company pause and accounts');
+test('a reply pauses everyone else at the company who is still being emailed', () => {
+  const replier = mk({ firstName: 'Ravi', company: 'Acme Fintech Ltd', _state: { status: 'replied', step: 1 } });
+  const inSeq = mk({ firstName: 'Zoya', company: 'ACME Fintech Pvt. Ltd.', _state: { status: 'in_sequence', step: 2, nextFollowUpAt: '2026-11-13' } });
+  const fresh = mk({ firstName: 'Kiran', company: 'Acme Fintech' });
+  const done = mk({ firstName: 'Old', company: 'Acme Fintech', _state: { status: 'no_response', step: 4 } });
+  const other = mk({ company: 'Beta Bank' });
+  const ups = L.companyPause(replier, [replier, inSeq, fresh, done, other], THU);
+  assert.deepEqual(ups.map((u) => u.contact.id).sort(), [inSeq.id, fresh.id].sort());
+  for (const u of ups) {
+    assert.equal(u.contact.status, 'paused');
+    assert.equal(u.contact.nextFollowUpAt, null);
+    assert.equal(u.activities[0].type, 'account_paused');
+    assert.equal(L.nextEmailKind(u.contact), null);
+  }
+  const pausedAll = ups.map((u) => u.contact);
+  const q = L.buildQueues(pausedAll, [], settings, THU);
+  assert.equal(q.first.length + q.followups.length + q.linkedin.length, 0);
+});
+test('resuming a company restores each contact; overdue follow-ups become due today', () => {
+  const replier = mk({ company: 'Acme', _state: { status: 'replied', step: 1 } });
+  const a = mk({ company: 'Acme', _state: { status: 'in_sequence', step: 2, nextFollowUpAt: '2026-11-10' } });
+  const b = mk({ company: 'Acme', _state: { status: 'in_sequence', step: 1, nextFollowUpAt: '2026-11-20' } });
+  const c = mk({ company: 'Acme' });
+  const paused = L.companyPause(replier, [replier, a, b, c], THU).map((u) => u.contact);
+  const back = L.companyResume(replier, [replier, ...paused], THU);
+  const byId = Object.fromEntries(back.map((u) => [u.contact.id, u.contact]));
+  assert.deepEqual([byId[a.id].status, byId[a.id].nextFollowUpAt], ['in_sequence', '2026-11-12']);
+  assert.deepEqual([byId[b.id].status, byId[b.id].nextFollowUpAt], ['in_sequence', '2026-11-20']);
+  assert.deepEqual([byId[c.id].status, byId[c.id].nextFollowUpAt], ['new', null]);
+  assert.equal(byId[a.id].pausedFrom, undefined);
+  assert.equal(back[0].activities[0].type, 'account_resumed');
+});
+test('target industries are editable and drive industry fit', () => {
+  const c = L.newContact({ title: 'Head of HR', industry: 'Healthcare', email: 'a@x.example.com' });
+  const def = L.scoreContact(c);
+  const custom = L.scoreContact(c, { ...settings, icpBest: 'Healthcare, Pharma', icpGood: '' });
+  assert.equal(custom.score - def.score, 16);
+  assert.ok(custom.reasons.some((r) => r.text === 'Best-fit industry'));
+  assert.equal(L.icpRegex(''), null);
+  assert.ok(L.icpRegex('C++, .NET').test('we use c++'));
+});
+test('buying signals come from notes or AI research facts', () => {
+  const base = { title: 'Head of HR', industry: 'Fintech', email: 'a@x.example.com' };
+  const none = L.scoreContact(L.newContact(base)).score;
+  const growth = L.scoreContact({ ...L.newContact(base), research: { facts: [{ text: 'Raised Series B', kind: 'funding' }] } }).score;
+  const hiring = L.scoreContact({ ...L.newContact(base), research: { facts: [{ text: 'Careers page lists 12 roles', kind: 'hiring' }] } }).score;
+  assert.deepEqual([growth - none, hiring - none], [15, 25]);
+  assert.ok(L.scoreContact(L.newContact({ ...base, email: '', linkedin: 'https://linkedin.com/in/x' })).score === none - 5);
+});
+test('accounts group contacts by company with progress, next follow-up and research', () => {
+  const r1 = mk({ firstName: 'Ravi', company: 'Acme Fintech Ltd', _state: { status: 'replied', step: 1, replySentiment: 'positive' } });
+  const z = mk({ firstName: 'Zoya', company: 'Acme Fintech', _state: { status: 'in_sequence', step: 2, nextFollowUpAt: '2026-11-12', research: { mode: 'web', at: '2026-11-10T00:00:00.000Z', summary: 'Hiring', facts: [] } } });
+  const b = mk({ company: 'Beta Bank', _state: { status: 'paused', step: 1 } });
+  const acts = [{ contactId: r1.id, type: 'reply', sentiment: 'positive', at: '2026-11-11T09:00:00.000Z' }, { contactId: z.id, type: 'email_sent', kind: 'followup', at: '2026-11-12T09:00:00.000Z' }];
+  const accounts = L.buildAccounts([r1, z, b], acts, settings, THU);
+  const acme = accounts.find((a) => a.key === 'acme fintech');
+  assert.equal(acme.contacts.length, 2);
+  assert.equal(acme.emailsSent, 3);
+  assert.equal(acme.replies, 1);
+  assert.equal(acme.nextFollowUpAt, '2026-11-12');
+  assert.equal(acme.dueNow, true);
+  assert.equal(acme.state, 'talking');
+  assert.equal(acme.research.summary, 'Hiring');
+  assert.equal(acme.lastActivityAt, '2026-11-12T09:00:00.000Z');
+  assert.equal(accounts.find((a) => a.key === 'beta bank').state, 'paused');
 });
 
 for (const [name, fn] of queue) {

@@ -13,6 +13,8 @@ It is **not** a bulk mailer. It never sends anything. It drafts each email for y
 - **Open in Outlook** with To, CC, Subject and Body pre-filled. Your manager is CC'd on first emails only.
 - **Follow-ups** stay in the same thread ("Re: ..."), use a new angle each time, and stop the moment someone replies, bounces or opts out.
 - **AI research** (needs a free Gemini key, or Claude): search the public web for a contact's company (open roles, funding, expansion, leadership changes, news) and get dated facts with source links. Or copy a LinkedIn post, profile or job ad and paste it in; the AI pulls out the facts and the opportunity. You tick the facts you trust; only those go into the research notes, and "Add to notes and write the email" rewrites the draft around them. "Research companies" on Today does every company on the tab, one search per company, shared with colleagues at that company for 14 days.
+- **Accounts**: one row per company with its contacts, emails sent, replies, next follow-up, latest activity and AI research. When anyone at a company replies, everyone else there is paused (Settings can turn this off); resume from Accounts or the contact panel.
+- **Target companies**: best-fit and good-fit industries in Settings drive the score (seniority 25, function 20, industry 20, buying signal 25, contact quality 10).
 - **Dashboard**: meetings, replies, rates, funnel, emails per day, results by industry, and which angles get replies.
 
 Everything is stored in your browser on your PC (IndexedDB). There is no server and no account.
@@ -76,6 +78,7 @@ Note: your data is tied to the browser *and* the web address. If you move from l
 | Built-in templates | Free, no key | None | Instant |
 | Google Gemini (`gemini-2.5-flash`) | Free tier | Roughly 10 requests a minute and a few hundred a day | 6.5 seconds between drafts |
 | Groq (`llama-3.3-70b-versatile`) | Free tier | Roughly 30 requests a minute and about 1,000 a day | 2.5 seconds between drafts |
+| OpenAI (`gpt-6.2-sol`) | Paid per use; web search $10 per 1,000 searches plus tokens | Depends on your account | 1 second between drafts |
 | Anthropic Claude | Paid per use | Depends on your plan | 1.2 seconds between drafts |
 
 Limits change; check the provider's page. If you hit one, the app tells you in plain words and stops the batch. Model names are editable in Settings.

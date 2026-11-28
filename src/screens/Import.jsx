@@ -4,7 +4,7 @@ import * as L from '../lib/logic.js';
 import * as actions from '../actions.js';
 import { Field } from '../components/ui.jsx';
 
-const EMPTY = { firstName: '', lastName: '', title: '', company: '', email: '', linkedin: '', industry: '', city: '', notes: '', campaign: '' };
+const EMPTY = { firstName: '', lastName: '', title: '', company: '', email: '', phone: '', linkedin: '', industry: '', city: '', notes: '', campaign: '' };
 
 async function readFile(file) {
   const name = file.name.toLowerCase();
@@ -154,13 +154,13 @@ export default function ImportScreen({ store }) {
         <h2>Add one contact</h2>
         <form onSubmit={addOne}>
           <div className="grid3">
-            {[['firstName', 'First name'], ['lastName', 'Last name'], ['title', 'Job title'], ['company', 'Company'], ['email', 'Email'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'], ['city', 'City'], ['campaign', 'Campaign']].map(([k, label]) => (
+            {[['firstName', 'First name'], ['lastName', 'Last name'], ['title', 'Job title'], ['company', 'Company'], ['email', 'Email'], ['phone', 'Phone'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'], ['city', 'City'], ['campaign', 'Campaign']].map(([k, label]) => (
               <Field key={k} label={label}>
                 <input type="text" value={one[k]} onChange={(e) => setOne({ ...one, [k]: e.target.value })} />
               </Field>
             ))}
           </div>
-          <Field label="Research notes" hint="Optional. Facts only: open roles, funding, expansion, something they posted.">
+          <Field label="Research notes / remarks" hint="Optional. Facts only: open roles, funding, expansion, news, something they posted.">
             <textarea rows={3} value={one.notes} onChange={(e) => setOne({ ...one, notes: e.target.value })} />
           </Field>
           <div className="actions">

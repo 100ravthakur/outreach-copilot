@@ -1,5 +1,5 @@
 // AI drafting. The only file that talks to an AI provider.
-// Built-in templates work with no key; Gemini / Groq / Claude are optional.
+// Built-in templates work with no key; OpenAI / Gemini / Groq / Claude are optional.
 
 import { fullName, followUpSubject, DEFAULT_PITCH, FACT_KINDS } from './logic.js';
 
@@ -7,6 +7,7 @@ export const PROVIDERS = {
   templates: { label: 'Built-in templates (free, no key)', defaultModel: '', needsKey: false, paceMs: 0 },
   gemini: { label: 'Google Gemini (free tier)', defaultModel: 'gemini-2.5-flash', needsKey: true, paceMs: 6500, keyUrl: 'https://aistudio.google.com/apikey' },
   groq: { label: 'Groq (free tier)', defaultModel: 'llama-3.3-70b-versatile', needsKey: true, paceMs: 2500, keyUrl: 'https://console.groq.com/keys' },
+  openai: { label: 'OpenAI (paid)', defaultModel: 'gpt-6.2-sol', needsKey: true, paceMs: 1000, keyUrl: 'https://platform.openai.com/api-keys' },
   anthropic: { label: 'Anthropic Claude (paid)', defaultModel: 'claude-opus-5-5', needsKey: true, paceMs: 1200, keyUrl: 'https://console.anthropic.com/settings/keys' },
 };
 
@@ -49,13 +50,17 @@ export function buildSystemPrompt(settings) {
     `You write outbound sales emails for ${sender || 'a business development manager at TalentiFi-X'}.`,
     `About the company (the only claims you may make about us): ${(settings?.pitch || '').trim() || DEFAULT_PITCH}`,
     'Rules:',
+    'Goal: get a reply that books a quick 15-20 minute discovery call.',
     '- NEVER invent facts about the prospect\'s company, their hiring needs, their vendors or their problems.',
     '- Use ONLY the contact\'s research notes as evidence. Quote nothing that is not in the notes.',
     '- If the notes are empty or thin, write a role-based angle instead (what someone in that role typically cares about, phrased as a question, not a claim) and set "low_evidence": true.',
     '- Match the seniority of the reader: executives get brevity and business outcomes; managers get practical detail.',
+    '- Anchor the email in the most relevant fact from the notes (a trend, open roles, growth, a change) and tailor it to this person\'s role and what they are measured on.',
+    '- Lead with the business problem that fact implies for them, then position TalentiFi-X as the way to solve it, using only the claims above. Be specific about the value, not generic.',
+    '- Sound confident and direct, never pushy. Do not exaggerate: no superlatives (best, leading, world-class, guaranteed), no promised results, no numbers that are not in the company claims or the notes.',
     '- No generic agency introduction ("We are a leading recruitment firm..."). No flattery. No buzzwords.',
     '- Concise, confident, plain text. No markdown, no bullet points, no emojis, no placeholders like [Name].',
-    '- Exactly one call to action: a 15-20 minute meeting.',
+    '- Exactly one call to action: a quick 15-20 minute discovery call.',
     '- Do not add a signature; it is appended automatically.',
     '- Reply with a single JSON object and nothing else.',
   ].join('\n');
@@ -222,8 +227,23 @@ async function callProviderRich(settings, system, user, opts = {}) {
     return { text, sources, searchHtml: gm.searchEntryPoint?.renderedContent || '' };
   }
 
+  if (provider === 'openai') {
+    // Responses API. JSON mode for drafts; plain text (parsed as JSON) when searching the web.
+    const body = { model, instructions: system, input: user };
+    if (web) body.tools = [{ type: 'web_search' }];
+    else body.text = { format: { type: 'json_object' } };
+    const d = await postJson('https://api.openai.com/v1/responses',
+      { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body, provider);
+    if (d.status === 'incomplete') throw new Error('The AI answer was cut off. Please try again.');
+    const parts = (d.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || []);
+    if (parts.some((c) => c.type === 'refusal')) throw new Error('OpenAI declined this request. Try rewording the notes or use another provider.');
+    const texts = parts.filter((c) => c.type === 'output_text');
+    const sources = texts.flatMap((c) => c.annotations || []).filter((a) => a.type === 'url_citation' && a.url).map((a) => ({ url: a.url, title: a.title || a.url }));
+    return { text: texts.map((c) => c.text).join(''), sources, searchHtml: '' };
+  }
+
   if (provider === 'groq') {
-    if (web) throw new Error('Web research needs Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
+    if (web) throw new Error('Web research needs OpenAI, Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
     const d = await postJson('https://api.groq.com/openai/v1/chat/completions',
       { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       { model, temperature: 0.7, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] },
@@ -435,7 +455,7 @@ export const PASTE_LIMIT = 12000;
 
 /** Which providers can search the web themselves. */
 export function canWebResearch(settings) {
-  return ['gemini', 'anthropic'].includes(providerOf(settings));
+  return ['openai', 'gemini', 'anthropic'].includes(providerOf(settings));
 }
 
 export function buildResearchSystemPrompt() {
@@ -445,7 +465,7 @@ export function buildResearchSystemPrompt() {
     'Rules:',
     '- State ONLY facts found in the sources or the text provided. Never guess, estimate or fill gaps.',
     '- Each fact: one short sentence, with a date when the source gives one, and the URL of the page it came from.',
-    '- Prefer the last 12 months. Leave out anything older than 24 months.',
+    '- Check the company website, careers page and recent news. Prefer the last 12 months. Leave out anything older than 24 months.',
     '- About the person: only their professional role and what they have posted publicly about work. Nothing about private life, family, health, religion, politics or location beyond city.',
     '- If nothing useful is found, return an empty facts list and say so in the summary. That is a good answer.',
     '- Reply with a single JSON object and nothing else.',
@@ -493,7 +513,7 @@ export function normaliseResearch(obj, { mode, sources = [], searchHtml = '', pr
 /** Search the public web for the contact's company. Gemini or Claude only. */
 export async function researchCompany({ contact, settings }) {
   if (providerOf(settings) === 'templates') throw new Error('Web research needs an AI provider. In Settings, choose Google Gemini (free) and add a key.');
-  if (!canWebResearch(settings)) throw new Error('Web research needs Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
+  if (!canWebResearch(settings)) throw new Error('Web research needs OpenAI, Google Gemini (free) or Anthropic Claude. Switch provider in Settings, or paste text instead.');
   if (!(contact.company || '').trim()) throw new Error('Add the company name first.');
   const r = await callProviderRich(settings, buildResearchSystemPrompt(), buildResearchPrompt(contact, 'web'), { webSearch: true });
   return normaliseResearch(parseAiJson(r.text), { mode: 'web', sources: r.sources, searchHtml: r.searchHtml, provider: providerOf(settings) });

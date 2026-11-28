@@ -7,7 +7,7 @@ import ResearchPanel from './ResearchPanel.jsx';
 
 const EDITABLE = [
   ['firstName', 'First name'], ['lastName', 'Last name'], ['title', 'Job title'], ['company', 'Company'],
-  ['email', 'Email'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'], ['city', 'City'], ['campaign', 'Campaign'],
+  ['email', 'Email'], ['phone', 'Phone'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'], ['city', 'City'], ['campaign', 'Campaign'],
 ];
 
 function describe(a) {
@@ -24,6 +24,8 @@ function describe(a) {
     case 'linkedin_request': return 'LinkedIn request sent';
     case 'linkedin_connected': return 'Connected on LinkedIn';
     case 'reopened': return 'Put back in the queue';
+    case 'account_paused': return 'Paused: someone at the same company replied';
+    case 'account_resumed': return 'Company resumed: back in the queue';
     case 'ai_research': return `AI research (${a.mode === 'paste' ? 'pasted text' : 'web search'}): ${a.facts} fact${a.facts === 1 ? '' : 's'} found`;
     default: return a.type;
   }
@@ -48,7 +50,9 @@ export default function ContactDrawer({ contact, store, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const score = L.scoreContact(form);
+  const score = L.scoreContact(form, store.settings);
+  const companyKey = L.normaliseCompany(contact.company);
+  const pausedHere = companyKey ? store.contacts.filter((o) => o.status === 'paused' && L.normaliseCompany(o.company) === companyKey).length : 0;
   const timeline = activities.filter((a) => a.contactId === contact.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const dirty = [...EDITABLE.map(([k]) => k), 'notes'].some((k) => (form[k] || '') !== (contact[k] || ''));
 
@@ -128,6 +132,12 @@ export default function ContactDrawer({ contact, store, onClose }) {
             <button type="button" className="btn" onClick={() => act(() => actions.logOutcome(contact.id, 'suppressed'))}>Never email</button>
             {closed && <button type="button" className="btn quiet" onClick={() => act(() => actions.reopen(contact.id))}>Logged by mistake? Put back in queue</button>}
           </div>
+          {contact.status === 'paused' && <p className="notice warn">Paused because someone at {contact.company} replied. Their follow-ups are on hold.</p>}
+          {pausedHere > 0 && (
+            <div className="actions">
+              <button type="button" className="btn" onClick={() => act(() => actions.resumeCompany(contact.id))}>Resume {contact.company} ({pausedHere} paused)</button>
+            </div>
+          )}
         </section>
 
         <section>

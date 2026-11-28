@@ -10,20 +10,21 @@ export const STATUS_LABELS = {
   bounced: 'Bounced',
   optout: 'Opted out',
   suppressed: 'Never email',
+  paused: 'Paused (company replied)',
 };
 export const STATUSES = Object.keys(STATUS_LABELS);
 
 // Statuses that must never receive a follow-up.
-export const NO_FOLLOWUP_STATUSES = ['replied', 'meeting', 'bounced', 'optout', 'suppressed'];
+export const NO_FOLLOWUP_STATUSES = ['replied', 'meeting', 'bounced', 'optout', 'suppressed', 'paused'];
 
 export const SENTIMENT_LABELS = { positive: 'Interested', neutral: 'Neutral', negative: 'Not interested' };
 
 export const DEFAULT_PITCH =
-  'TalentiFi-X is a human-led, AI-assisted recruitment firm. Experienced recruiters use AI to map and screen the market quickly, then personally vet every candidate. ' +
-  'We do permanent hiring, niche and leadership hiring, and contract staffing. ' +
-  'Tech roles: engineering, QA, data, AI/ML, cloud, cybersecurity, product. ' +
+  'TalentiFi-X is a human-led, AI-assisted recruitment firm: AI helps map and screen the market, and experienced recruiters vet every candidate and make the final call. ' +
+  'Services: permanent placement, niche and leadership (executive) search, contract staffing and contract-to-hire. ' +
+  'Tech roles: engineering, QA, data, AI/ML, cloud, cybersecurity, product, including GCC hiring. ' +
   'Non-tech roles: sales, business development, operations, collections. ' +
-  'We work mainly with technology, fintech and BFSI companies.';
+  'We focus on precision hiring for specialised and mid-senior roles at technology, fintech and BFSI companies.';
 
 export const DEFAULT_SETTINGS = {
   key: 'main',
@@ -37,6 +38,9 @@ export const DEFAULT_SETTINGS = {
   mailClient: 'outlook_work',
   signature: '',
   pitch: DEFAULT_PITCH,
+  pauseCompanyOnReply: true,
+  icpBest: 'Fintech, BFSI, Banking, Insurance, NBFC, Financial services, Payments, Lending, Wealth',
+  icpGood: 'Technology, Software, SaaS, IT services, Internet, Cloud, Cybersecurity, Analytics, GCC',
   aiProvider: 'templates',
   aiKey: '',
   aiModel: '',
@@ -153,20 +157,21 @@ export function findDuplicate(contact, contactsOrIndex) {
 export const IMPORT_FIELDS = [
   ['firstName', 'First name'], ['lastName', 'Last name'], ['fullName', 'Full name'], ['title', 'Job title'],
   ['company', 'Company'], ['email', 'Email'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'],
-  ['city', 'City'], ['notes', 'Research notes'],
+  ['city', 'City'], ['phone', 'Phone'], ['notes', 'Research notes / remarks'],
 ];
 
 const ALIASES = {
   firstName: ['firstname', 'first', 'givenname'],
   lastName: ['lastname', 'last', 'surname', 'familyname'],
-  fullName: ['name', 'fullname', 'contactname', 'contact'],
-  title: ['title', 'jobtitle', 'designation', 'position', 'role'],
+  fullName: ['name', 'fullname', 'contactname', 'poc', 'pocname', 'contactperson', 'pointofcontact'],
+  title: ['title', 'jobtitle', 'designation', 'position', 'role', 'poctitle', 'pocdesignation'],
   company: ['company', 'companyname', 'organization', 'organisation', 'account', 'accountname', 'companynameforemails', 'employer'],
   email: ['email', 'emailaddress', 'workemail', 'businessemail', 'emailid'],
   linkedin: ['personlinkedinurl', 'linkedinurl', 'linkedin', 'linkedinprofile', 'linkedinprofileurl', 'profileurl'],
   industry: ['industry', 'sector', 'vertical'],
   city: ['city', 'location', 'personcity'],
-  notes: ['notes', 'researchnotes', 'research', 'note', 'comments'],
+  phone: ['phone', 'phonenumber', 'contact', 'contactnumber', 'contactno', 'mobile', 'mobilephone', 'mobilenumber', 'workdirectphone', 'directphone', 'corporatephone'],
+  notes: ['notes', 'researchnotes', 'research', 'note', 'comments', 'remarks', 'remark', 'news', 'trends', 'newstrends', 'newsandtrends', 'anyremarks'],
 };
 
 const normHeader = (h) => clean(h).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -196,6 +201,7 @@ export function newContact(fields = {}, now = new Date()) {
     linkedin: clean(fields.linkedin),
     industry: clean(fields.industry),
     city: clean(fields.city),
+    phone: clean(fields.phone),
     notes: clean(fields.notes),
     campaign: clean(fields.campaign),
     status: 'new',
@@ -222,7 +228,7 @@ export function rowToFields(row, mapping) {
   }
   return {
     firstName, lastName, title: get('title'), company: get('company'), email: get('email'),
-    linkedin: get('linkedin'), industry: get('industry'), city: get('city'), notes: get('notes'),
+    linkedin: get('linkedin'), industry: get('industry'), city: get('city'), phone: get('phone'), notes: get('notes'),
   };
 }
 
@@ -272,7 +278,6 @@ export function addedActivities(contact, now = new Date()) {
 /* ---------- scoring ---------- */
 
 const has = (text, re) => re.test(text);
-const HIRING_SIGNALS = /\b(hiring|open roles?|openings?|vacanc\w+|expan\w+|funding|funded|raised|series [a-e]|growth|growing|new office|headcount|scal\w+|job posts?|recruit\w+|launch\w*|attrition|backfill\w*)\b/i;
 
 export function tierFor(score) {
   return score >= 70 ? 'hot' : score >= 45 ? 'warm' : 'cold';
@@ -280,36 +285,58 @@ export function tierFor(score) {
 export const TIER_LABELS = { hot: 'Hot', warm: 'Warm', cold: 'Cold' };
 
 /** Score 0-100 with plain-language reasons. */
-export function scoreContact(c) {
+const STRONG_HIRING = /\b(hiring|hires?|open roles?|openings?|vacanc\w+|job posts?|job openings?|recruit\w*|headcount|backfill\w*|attrition|talent shortage)\b/i;
+const GROWTH = /\b(expan\w+|funding|funded|raised|series [a-e]|growth|growing|new (office|centre|center|hub|product|market)|launch\w*|scal\w+|acqui\w+|ipo|gcc)\b/i;
+
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** "Fintech, BFSI" -> /\b(fintech|bfsi)/i, or null when empty. */
+export function icpRegex(list) {
+  const terms = String(list || '').split(/[,;\n]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  return terms.length ? new RegExp(`\\b(${terms.map(escapeRe).join('|')})`, 'i') : null;
+}
+
+/**
+ * Score 0-100 with plain-language reasons. settings (optional) gives the target industries:
+ * seniority 25 · function 20 · industry fit 20 · buying signal 25 · contact quality 10.
+ */
+export function scoreContact(c, settings = DEFAULT_SETTINGS) {
   const title = clean(c.title).toLowerCase();
   const industry = `${clean(c.industry)} ${clean(c.company)}`.toLowerCase();
   const notes = clean(c.notes);
+  const facts = (c.research?.facts || []).filter(Boolean);
   const reasons = [];
   let score = 0;
   const add = (pts, text) => { score += pts; reasons.push({ points: pts, text }); };
 
-  // Seniority (max 35)
-  if (has(title, /\b(avp|assistant vice president|senior manager|sr\.? manager|general manager|gm|associate director)\b/)) add(20, 'Senior manager level');
-  else if (has(title, /\b(chief|c[efotimhpr]o|chro|cxo|founder|co-?founder|owner|president|vp|svp|evp|vice president|managing director|partner)\b/)) add(35, 'C-level / VP');
-  else if (has(title, /\b(head|director)\b/)) add(28, 'Head / Director');
-  else if (has(title, /\b(manager|lead|principal)\b/)) add(12, 'Manager level');
-  else add(4, title ? 'Junior or unclear seniority' : 'No job title');
+  // Seniority (max 25)
+  if (has(title, /\b(avp|assistant vice president|senior manager|sr\.? manager|general manager|gm|associate director)\b/)) add(14, 'Senior manager level');
+  else if (has(title, /\b(chief|c[efotimhpr]o|chro|cxo|founder|co-?founder|owner|president|vp|svp|evp|vice president|managing director|partner)\b/)) add(25, 'C-level / VP');
+  else if (has(title, /\b(head|director)\b/)) add(20, 'Head / Director');
+  else if (has(title, /\b(manager|lead|principal)\b/)) add(8, 'Manager level');
+  else add(3, title ? 'Junior or unclear seniority' : 'No job title');
 
-  // Function (max 30)
-  if (has(title, /\b(talent|recruit\w*|hr|human resources?|people|chro|staffing|vendor\w*|procurement|workforce|hiring)\b/)) add(30, 'Owns hiring or vendors');
-  else if (has(title, /\b(engineering|technology|technical|cto|cio|ciso|data|product|qa|quality|cloud|security|cybersecurity|it|devops|ai|ml|software|platform|infrastructure|analytics)\b/)) add(22, 'Tech hiring manager');
-  else if (has(title, /\b(ceo|coo|cfo|founder|co-?founder|owner|president|managing director|sales|operations|business|collections|finance|revenue|growth|strategy|risk|credit)\b/)) add(15, 'Business leader');
-  else add(5, 'Function unclear');
+  // Function (max 20)
+  if (has(title, /\b(talent|recruit\w*|hr|human resources?|people|chro|staffing|vendor\w*|procurement|workforce|hiring)\b/)) add(20, 'Owns hiring or vendors');
+  else if (has(title, /\b(engineering|technology|technical|cto|cio|ciso|data|product|qa|quality|cloud|security|cybersecurity|it|devops|ai|ml|software|platform|infrastructure|analytics)\b/)) add(15, 'Tech hiring manager');
+  else if (has(title, /\b(ceo|coo|cfo|founder|co-?founder|owner|president|managing director|sales|operations|business|collections|finance|revenue|growth|strategy|risk|credit)\b/)) add(10, 'Business leader');
+  else add(3, 'Function unclear');
 
-  // Industry fit (max 20)
-  if (has(industry, /\b(fintech|bfsi|bank\w*|financial|finance|insurance|insurtech|nbfc|lending|loans?|payments?|wealth|capital|broking|credit|mutual funds?)\b/)) add(20, 'Fintech / BFSI');
-  else if (has(industry, /\b(technology|tech|software|saas|it services|information technology|internet|computer\w*|cloud|ai|analytics|cybersecurity)\b/)) add(14, 'Technology');
-  else add(4, industry.trim() ? 'Outside core industries' : 'Industry unknown');
+  // Industry fit against the target industries (max 20)
+  const best = icpRegex(settings?.icpBest ?? DEFAULT_SETTINGS.icpBest);
+  const good = icpRegex(settings?.icpGood ?? DEFAULT_SETTINGS.icpGood);
+  if (best && best.test(industry)) add(20, 'Best-fit industry');
+  else if (good && good.test(industry)) add(14, 'Good-fit industry');
+  else add(4, industry.trim() ? 'Outside target industries' : 'Industry unknown');
 
-  // Evidence (max 15)
-  if (notes.length >= 40) add(8, 'Has research notes');
-  else if (notes.length > 0) add(4, 'Short research notes');
-  if (notes && has(notes, HIRING_SIGNALS)) add(7, 'Hiring signal in notes');
+  // Buying signal from notes or AI research (max 25)
+  const evidence = [notes, ...facts.map((f) => f.text)].join(' ');
+  if (facts.some((f) => f.kind === 'hiring') || STRONG_HIRING.test(evidence)) add(25, 'Hiring signal');
+  else if (facts.some((f) => ['funding', 'expansion', 'leadership'].includes(f.kind)) || GROWTH.test(evidence)) add(15, 'Growth signal');
+  else if (evidence.trim()) add(6, 'Research notes, no buying signal');
+
+  // Contact quality (max 10)
+  if (isValidEmail(c.email)) add(10, 'Valid email');
+  else if (linkedinSlug(c.linkedin)) add(5, 'LinkedIn only');
 
   score = Math.max(0, Math.min(100, score));
   const tier = tierFor(score);
@@ -485,7 +512,7 @@ export function buildQueues(contacts, activities, settings, now = new Date()) {
   const cap = capFor(settings);
   const sentToday = sendsToday(activities, now);
   const remaining = Math.max(0, cap - sentToday);
-  const withScore = (c) => ({ ...c, _score: scoreContact(c) });
+  const withScore = (c) => ({ ...c, _score: scoreContact(c, settings) });
 
   const eligible = contacts
     .filter((c) => nextEmailKind(c) === 'first' && !isSkipped(c, today))
@@ -501,7 +528,7 @@ export function buildQueues(contacts, activities, settings, now = new Date()) {
     .filter((c) => {
       if (!linkedinSlug(c.linkedin) || isSkipped(c, today)) return false;
       if (c.linkedinStatus && c.linkedinStatus !== 'none') return false;
-      if (['replied', 'meeting', 'optout', 'suppressed'].includes(c.status)) return false;
+      if (['replied', 'meeting', 'optout', 'suppressed', 'paused'].includes(c.status)) return false;
       const noEmail = !isValidEmail(c.email);
       const bounced = c.status === 'bounced';
       const unanswered = (c.step || 0) >= 2 && (c.status === 'in_sequence' || c.status === 'no_response');
@@ -673,7 +700,7 @@ export function contactsToCsv(contacts) {
   const cols = [
     ['First Name', (c) => c.firstName], ['Last Name', (c) => c.lastName], ['Title', (c) => c.title],
     ['Company', (c) => c.company], ['Email', (c) => c.email], ['Person Linkedin Url', (c) => c.linkedin],
-    ['Industry', (c) => c.industry], ['City', (c) => c.city], ['Campaign', (c) => c.campaign],
+    ['Industry', (c) => c.industry], ['City', (c) => c.city], ['Phone', (c) => c.phone], ['Campaign', (c) => c.campaign],
     ['Status', (c) => STATUS_LABELS[c.status] || c.status], ['Score', (c) => scoreContact(c).score],
     ['Emails Sent', (c) => c.step || 0], ['Next Follow-up', (c) => c.nextFollowUpAt || ''],
     ['LinkedIn Status', (c) => c.linkedinStatus || 'none'], ['Research Notes', (c) => c.notes],
@@ -765,4 +792,91 @@ export function notesWithFacts(existingNotes, facts) {
   const lines = facts.map(factToNote).filter((l) => l && !have.includes(clean(l).toLowerCase()));
   if (!lines.length) return notes;
   return [notes, ...lines.map((l) => `- ${l}`)].filter(Boolean).join('\n');
+}
+
+/* ---------- company (account) pause ---------- */
+
+/**
+ * When someone replies, pause everyone else at the same company who is still being emailed.
+ * Returns [{ contact, activities }] to save. Contacts already finished are left alone.
+ */
+export function companyPause(replier, contacts, now = new Date()) {
+  const key = normaliseCompany(replier.company);
+  if (!key) return [];
+  const at = iso(now);
+  return contacts
+    .filter((o) => o.id !== replier.id && ['new', 'in_sequence'].includes(o.status) && normaliseCompany(o.company) === key)
+    .map((o) => ({
+      contact: { ...o, status: 'paused', pausedFrom: o.status, pausedNext: o.nextFollowUpAt || null, pausedBy: replier.id, nextFollowUpAt: null },
+      activities: [{ contactId: o.id, type: 'account_paused', by: replier.id, at }],
+    }));
+}
+
+/** Restart everyone paused at this contact's company. Overdue follow-ups become due today. */
+export function companyResume(contact, contacts, now = new Date()) {
+  const key = normaliseCompany(contact.company);
+  if (!key) return [];
+  const today = dayKey(now);
+  const at = iso(now);
+  return contacts
+    .filter((o) => o.status === 'paused' && normaliseCompany(o.company) === key)
+    .map((o) => {
+      const wasNew = o.pausedFrom === 'new' || !(o.step > 0);
+      const next = wasNew ? null : (o.pausedNext && o.pausedNext > today ? o.pausedNext : today);
+      const { pausedFrom, pausedNext, pausedBy, ...rest } = o; // eslint-disable-line no-unused-vars
+      return {
+        contact: { ...rest, status: wasNew ? 'new' : 'in_sequence', nextFollowUpAt: next },
+        activities: [{ contactId: o.id, type: 'account_resumed', at }],
+      };
+    });
+}
+
+/* ---------- accounts ---------- */
+
+const ACTIVE = ['new', 'in_sequence'];
+
+/** One row per company: contacts, progress, next follow-up, latest research and activity. */
+export function buildAccounts(contacts, activities, settings = DEFAULT_SETTINGS, now = new Date()) {
+  const byId = new Map(contacts.map((c) => [c.id, c]));
+  const groups = new Map();
+  for (const c of contacts) {
+    const key = normaliseCompany(c.company) || '(no company)';
+    if (!groups.has(key)) groups.set(key, { key, contacts: [], lastActivityAt: null, replies: 0, meetings: 0 });
+    groups.get(key).contacts.push(c);
+  }
+  for (const a of activities) {
+    const c = byId.get(a.contactId);
+    if (!c) continue;
+    const g = groups.get(normaliseCompany(c.company) || '(no company)');
+    if (!g.lastActivityAt || a.at > g.lastActivityAt) g.lastActivityAt = a.at;
+    if (a.type === 'reply') g.replies++;
+    if (a.type === 'meeting') g.meetings++;
+  }
+  return [...groups.values()].map((g) => {
+    const people = g.contacts.map((c) => ({ ...c, _score: scoreContact(c, settings) })).sort((x, y) => y._score.score - x._score.score);
+    const counts = {};
+    for (const c of people) counts[c.status] = (counts[c.status] || 0) + 1;
+    const dues = people.filter((c) => c.status === 'in_sequence' && c.nextFollowUpAt).map((c) => c.nextFollowUpAt).sort();
+    const research = people.map((c) => c.research).filter((r) => r && r.mode === 'web').sort((x, y) => String(y.at).localeCompare(String(x.at)))[0] || null;
+    const names = people.map((c) => clean(c.company)).filter(Boolean);
+    const inTalks = people.some(inConversation);
+    const paused = (counts.paused || 0) > 0;
+    const active = people.some((c) => ACTIVE.includes(c.status));
+    return {
+      key: g.key,
+      name: names[0] || 'No company',
+      industry: people.map((c) => clean(c.industry)).find(Boolean) || '',
+      contacts: people,
+      counts,
+      emailsSent: people.reduce((n, c) => n + (c.step || 0), 0),
+      replies: g.replies,
+      meetings: g.meetings,
+      nextFollowUpAt: dues[0] || null,
+      dueNow: !!dues[0] && dues[0] <= dayKey(now),
+      lastActivityAt: g.lastActivityAt,
+      bestScore: people[0]?._score.score || 0,
+      research,
+      state: inTalks ? 'talking' : paused ? 'paused' : active ? 'active' : 'done',
+    };
+  });
 }

@@ -128,6 +128,23 @@ export default function Settings({ store }) {
           <input type="checkbox" checked={form.skipWeekends !== false} onChange={(e) => set({ skipWeekends: e.target.checked })} />
           <span>Skip weekends (a follow-up landing on Saturday or Sunday moves to Monday)</span>
         </label>
+        <label className="checkrow">
+          <input type="checkbox" checked={form.pauseCompanyOnReply !== false} onChange={(e) => set({ pauseCompanyOnReply: e.target.checked })} />
+          <span>When someone replies, pause follow-ups to everyone else at the same company (resume from Accounts or the contact panel)</span>
+        </label>
+      </section>
+
+      <section className="card">
+        <h2>Target companies</h2>
+        <p className="muted">Used for the score: contacts in best-fit industries score 20 points, good-fit 14, others 4. Comma separated; matched against industry and company name.</p>
+        <div className="grid2">
+          <Field label="Best-fit industries">
+            <textarea rows={3} value={form.icpBest ?? ''} onChange={(e) => set({ icpBest: e.target.value })} />
+          </Field>
+          <Field label="Good-fit industries">
+            <textarea rows={3} value={form.icpGood ?? ''} onChange={(e) => set({ icpGood: e.target.value })} />
+          </Field>
+        </div>
       </section>
 
       <section className="card">
@@ -162,8 +179,8 @@ export default function Settings({ store }) {
           {ai.canWebResearch(form)
             ? 'AI research: can search the public web for each company, and pull facts out of text you paste from LinkedIn.'
             : provider === 'groq'
-              ? 'AI research: Groq can pull facts out of text you paste from LinkedIn, but cannot search the web. Use Gemini or Claude for web search.'
-              : 'AI research is off. It needs Google Gemini (free) or Claude to search the web.'}
+              ? 'AI research: Groq can pull facts out of text you paste from LinkedIn, but cannot search the web. Use OpenAI, Gemini or Claude for web search.'
+              : 'AI research is off. It needs OpenAI, Google Gemini (free) or Claude to search the web.'}
         </p>
         <div className="actions">
           <button type="button" className="btn" onClick={runTest} disabled={test === 'busy'}>{test === 'busy' ? 'Testing…' : 'Test'}</button>
