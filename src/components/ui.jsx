@@ -10,13 +10,13 @@ export function StatusPill({ status }) {
 }
 
 /** Button that asks "are you sure?" in the page, never with a browser popup. */
-export function ConfirmButton({ label, confirmLabel = 'Yes, do it', question, onConfirm, className = 'btn danger', disabled }) {
+export function ConfirmButton({ label, confirmLabel = 'Yes, do it', question, onConfirm, className = 'btn danger', confirmClass = 'btn danger solid', disabled }) {
   const [asking, setAsking] = useState(false);
   if (!asking) return <button type="button" className={className} disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
   return (
     <span className="confirm" role="alertdialog" aria-label={question}>
       <span className="confirm-q">{question}</span>
-      <button type="button" className="btn danger solid" onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
+      <button type="button" className={confirmClass} onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
       <button type="button" className="btn" autoFocus onClick={() => setAsking(false)}>Cancel</button>
     </span>
   );

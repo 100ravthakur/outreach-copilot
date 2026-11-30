@@ -29,7 +29,7 @@ export function ContactHeader({ contact, contacts, extra }) {
 }
 
 /** kind: 'first' | 'followup' | 'reply' */
-export default function EmailCard({ contact, kind, store }) {
+export default function EmailCard({ contact, kind, store, compact = false }) {
   const { settings, contacts, activities, drafts, reload } = store;
   const key = db.draftKey(contact.id);
   const stored = drafts.get(key);
@@ -46,6 +46,7 @@ export default function EmailCard({ contact, kind, store }) {
   const [error, setError] = useState('');
   const [askReply, setAskReply] = useState(false);
   const [showResearch, setShowResearch] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [flash, setFlash] = useFlash();
   const ownSave = useRef(0);
 
@@ -89,6 +90,16 @@ export default function EmailCard({ contact, kind, store }) {
     return r;
   }, 'Draft rewritten from your research. Read it before sending.');
   const researched = !!L.companyResearchFor(contact, contacts, new Date());
+  const approved = !!draft?.approved;
+  // Approve saves what is on screen right now, so a last edit is never lost.
+  const toggleApprove = () => act(async () => {
+    if (!approved && !(form.subject.trim() && form.body.trim())) return { ok: false, reason: 'Write the email first.' };
+    const ts = Date.now();
+    ownSave.current = ts;
+    await db.putDraft({ ...(draft || {}), key, contactId: contact.id, kind, ...form, approved: !approved, updatedAt: ts });
+    return { ok: true };
+  });
+  const lastReply = kind === 'reply' ? [...activities].reverse().find((a) => a.contactId === contact.id && a.type === 'reply') : null;
   const sent = () => act(async () => {
     const payload = { kind, subject: form.subject, body: form.body, angle: form.angle, cc: form.cc };
     if (kind === 'reply') {
@@ -112,9 +123,48 @@ export default function EmailCard({ contact, kind, store }) {
       ? <span className={`pill ${contact.replySentiment === 'positive' ? 'good' : ''}`}>{L.SENTIMENT_LABELS[contact.replySentiment] || 'Replied'}</span>
       : null;
 
+  if (compact && !expanded) {
+    const firstLine = form.body.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ');
+    return (
+      <article className={`card review-row${approved ? ' approved' : ''}`} data-kind={kind} aria-label={`Email to ${L.fullName(contact)}`}>
+        <div className="review-main">
+          <div className="review-who">
+            <strong>{L.fullName(contact)}</strong>
+            <span className="muted">{[contact.title, contact.company].filter(Boolean).join(' · ')}</span>
+          </div>
+          <div className="review-mail">
+            {form.subject ? <strong>{form.subject}</strong> : <span className="muted">No draft yet</span>}
+            {firstLine && <span className="muted">{firstLine}</span>}
+            {form.cc && <span className="pill">CC {form.cc}</span>}
+          </div>
+        </div>
+        {error && <p className="notice bad" role="alert">{error}</p>}
+        <div className="actions tight">
+          {form.body ? (
+            <button type="button" className={`btn ${approved ? 'good' : 'primary'}`} disabled={busy} aria-pressed={approved} onClick={toggleApprove}>{approved ? 'Approved' : 'Approve'}</button>
+          ) : <button type="button" className="btn primary" disabled={busy} onClick={write}>{busy ? 'Writing…' : 'Write with AI'}</button>}
+          <button type="button" className="btn" onClick={() => setExpanded(true)}>Review / edit</button>
+          <button type="button" className="btn quiet" disabled={busy} onClick={() => act(() => actions.skipToday(contact.id))}>Skip</button>
+        </div>
+      </article>
+    );
+  }
+
   return (
     <article className="card" data-kind={kind} aria-label={`Email to ${L.fullName(contact)}`}>
       <ContactHeader contact={contact} contacts={contacts} extra={extra} />
+      {compact && <div className="actions"><button type="button" className="btn small" onClick={() => setExpanded(false)}>Back to list</button></div>}
+      {kind === 'reply' && contact.replyNeedsReview && (
+        <div className="notice warn">
+          <p><strong>Reply found in Outlook.</strong>{lastReply?.preview ? ` "${lastReply.preview}"` : ''}</p>
+          <div className="actions tight">
+            <span>How did they reply?</span>
+            {['positive', 'neutral', 'negative'].map((sv) => (
+              <button key={sv} type="button" className="btn small" disabled={busy} onClick={() => act(() => actions.logReply(contact.id, sv))}>{L.SENTIMENT_LABELS[sv]}</button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="research-toggle">
         <button type="button" className="btn small" aria-expanded={showResearch} onClick={() => setShowResearch((v) => !v)}>
@@ -169,6 +219,7 @@ export default function EmailCard({ contact, kind, store }) {
           ? <a className="btn primary" href={link} target={settings.mailClient === 'mailto' ? undefined : '_blank'} rel="noopener noreferrer">Open in {mailName}</a>
           : <button type="button" className="btn primary" disabled>Open in {mailName}</button>}
         <button type="button" className="btn" disabled={!form.body} onClick={async () => setFlash((await actions.copyText(form.body)) ? 'Body copied.' : 'Could not copy. Select the text and copy it yourself.')}>Copy body</button>
+        <button type="button" className={`btn ${approved ? 'good' : ''}`} disabled={busy || !ready} aria-pressed={approved} onClick={toggleApprove}>{approved ? 'Approved for sending' : 'Approve'}</button>
         <button type="button" className="btn good" disabled={busy || !ready} onClick={sent} title={ready ? '' : 'Write the email first'}>{kind === 'reply' ? 'I replied' : 'I sent it'}</button>
         {kind === 'reply' ? (
           <>

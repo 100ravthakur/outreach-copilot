@@ -533,3 +533,14 @@ progress { accent-color: var(--accent); width: 160px; height: 10px; }
 
 .table-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
 @keyframes donut-in { from { transform: rotate(-220deg) scale(0.85); opacity: 0; } to { transform: rotate(-90deg) scale(1); opacity: 1; } }
+
+/* Review list (compact cards) */
+.review-row { flex-direction: column; gap: var(--space-2); padding: 14px 16px; border-left: 4px solid var(--k); }
+.review-row.approved { border-color: color-mix(in srgb, var(--green) 45%, var(--border)); border-left-color: var(--green); background: color-mix(in srgb, var(--green-soft) 45%, var(--surface)); }
+.review-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-3); align-items: start; }
+.review-who, .review-mail { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.review-mail .muted { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.review-mail .pill { align-self: flex-start; }
+.send-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.send-bar .muted { flex: 1 1 220px; }
+@media (max-width: 760px) { .review-main { grid-template-columns: minmax(0, 1fr); } }

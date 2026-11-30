@@ -780,6 +780,70 @@ test('trend compares with the period just before', () => {
   assert.equal(st.trend.replies, null);
 });
 
+section('Jay feedback: order, format, Outlook');
+test('first emails finish one company before the next', () => {
+  const a1 = mk({ firstName: 'A1', company: 'Alpha Bank', title: 'CHRO', notes: 'Hiring 20 engineers' });
+  const b1 = mk({ firstName: 'B1', company: 'Beta Tech', title: 'VP Engineering', notes: 'Hiring 5 engineers' });
+  const a2 = mk({ firstName: 'A2', company: 'Alpha Bank Ltd', title: 'Analyst' });
+  const b2 = mk({ firstName: 'B2', company: 'Beta Tech', title: 'Manager' });
+  const q = L.buildQueues([a2, b2, b1, a1], [], settings, THU);
+  assert.deepEqual(q.first.map((c) => c.firstName), ['A1', 'A2', 'B1', 'B2']);
+  const byScore = L.buildQueues([a2, b2, b1, a1], [], { ...settings, orderByAccount: false }, THU);
+  assert.deepEqual(byScore.first.map((c) => c.firstName).slice(0, 2), ['A1', 'B1']);
+});
+test('emails are HTML in Aptos 11pt, escaped, with paragraphs', () => {
+  const html = L.emailHtml('Hi <Asha>,\n\nLine one\nline two & more', settings);
+  assert.match(html, /font-family: Aptos, Calibri, Arial, sans-serif; font-size: 11pt;/);
+  assert.match(html, /Hi &lt;Asha&gt;,/);
+  assert.match(html, /Line one<br>line two &amp; more/);
+  assert.equal((html.match(/<p /g) || []).length, 2);
+  assert.match(L.emailHtml('x', { emailFont: 'Calibri', emailFontSize: 12 }), /Calibri, Calibri, Arial, sans-serif; font-size: 12pt/);
+});
+test('CC lists are parsed and cleaned', () => {
+  assert.deepEqual(L.parseAddressList('Boss@X.example.com; b@y.example.com, bad, boss@x.example.com'), ['boss@x.example.com', 'b@y.example.com']);
+  assert.deepEqual(L.parseAddressList(''), []);
+});
+test('sends through Outlook keep the thread id and say how they were sent', () => {
+  const r = L.applySent(mk(), draft({ kind: 'first', via: 'outlook', conversationId: 'CONV1', cc: 'boss@x.example.com' }), settings, THU, 0);
+  assert.equal(r.contact.outlookConversationId, 'CONV1');
+  assert.equal(r.activities[0].via, 'outlook');
+  assert.equal(r.activities[0].cc, 'boss@x.example.com');
+  const f = L.applySent(r.contact, draft({ via: 'outlook' }), settings, THU, 1);
+  assert.equal(f.contact.outlookConversationId, 'CONV1');
+  assert.equal(L.applySent(mk(), draft({ kind: 'first' }), settings, THU, 0).activities[0].via, 'manual');
+});
+test('incoming mail: replies, bounces and out-of-office are told apart', () => {
+  const sent = { ...mk({ email: 'asha@acme.example.com' }), step: 1, status: 'in_sequence', outlookConversationId: 'C1', lastSentAt: '2026-11-10T09:00:00.000Z' };
+  const other = { ...mk({ email: 'ravi@beta.example.com' }), step: 1, status: 'in_sequence', lastSentAt: '2026-11-10T09:00:00.000Z' };
+  const list = [sent, other];
+  const at = '2026-11-11T09:00:00.000Z';
+  assert.equal(L.classifyInbound({ from: 'Asha@acme.example.com', subject: 'Re: hiring', conversationId: 'C1', receivedDateTime: at }, list).type, 'reply');
+  assert.equal(L.classifyInbound({ from: 'ravi@beta.example.com', subject: 'Re: hello', conversationId: 'X', receivedDateTime: at }, list).contact.id, other.id);
+  assert.equal(L.classifyInbound({ from: 'asha@acme.example.com', subject: 'Automatic reply: hiring', conversationId: 'C1', receivedDateTime: at }, list).type, 'auto');
+  const b = L.classifyInbound({ from: 'postmaster@acme.example.com', subject: 'Undeliverable: hiring', bodyPreview: 'Delivery to ravi@beta.example.com failed', receivedDateTime: at }, list);
+  assert.deepEqual([b.type, b.contact.id], ['bounce', other.id]);
+  assert.equal(L.classifyInbound({ from: 'stranger@z.example.com', subject: 'Hi', receivedDateTime: at }, list), null);
+  assert.equal(L.classifyInbound({ from: 'asha@acme.example.com', subject: 'Old', conversationId: 'C1', receivedDateTime: '2026-11-09T09:00:00.000Z' }, list), null);
+  assert.equal(L.classifyInbound({ from: 'asha@acme.example.com', subject: 'Re', conversationId: 'C1', receivedDateTime: at }, [{ ...sent, status: 'replied' }]), null);
+});
+test('a detected reply stops follow-ups and waits for the user to classify it', () => {
+  const sent = { ...mk(), step: 1, status: 'in_sequence', nextFollowUpAt: '2026-11-13' };
+  const r = L.applyDetectedReply(sent, { bodyPreview: 'Sounds good, call me Tuesday' }, THU);
+  assert.equal(r.contact.status, 'replied');
+  assert.equal(r.contact.replyNeedsReview, true);
+  assert.equal(r.contact.nextFollowUpAt, null);
+  assert.equal(r.activities[0].via, 'outlook');
+  assert.match(r.activities[0].preview, /Tuesday/);
+  assert.equal(L.applyReply(r.contact, 'positive', THU).contact.replyNeedsReview, false);
+});
+
+test('first emails can carry a style hint so wording varies', () => {
+  const p = AI.buildUserPrompt({ contact: mk(), kind: 'first', style: AI.STYLE_HINTS[1] });
+  assert.match(p, /Style for this email: Open with a short, specific question/);
+  assert.ok(!/Style for this email/.test(AI.buildUserPrompt({ contact: mk(), kind: 'first' })));
+  assert.equal(new Set(AI.STYLE_HINTS).size, AI.STYLE_HINTS.length);
+});
+
 for (const [name, fn] of queue) {
   if (name === null) { console.log(`\n${fn}`); continue; }
   try { await fn(); passed++; console.log(`  ok   ${name}`); }

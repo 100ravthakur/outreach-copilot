@@ -10,6 +10,7 @@
     "test": "node tests/logic.test.mjs"
   },
   "dependencies": {
+    "@azure/msal-browser": "^4.30.0",
     "dexie": "^4.0.8",
     "papaparse": "^5.4.1",
     "react": "^18.3.1",

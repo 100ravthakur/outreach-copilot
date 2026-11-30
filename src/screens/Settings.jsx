@@ -3,6 +3,7 @@ import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as ai from '../lib/ai.js';
 import * as actions from '../actions.js';
+import * as outlook from '../lib/outlook.js';
 import { ConfirmButton, Field } from '../components/ui.jsx';
 
 export default function Settings({ store }) {
@@ -36,6 +37,31 @@ export default function Settings({ store }) {
   const info = ai.PROVIDERS[provider];
   const gaps = L.parseGaps(form.followUpGaps);
   const managerBad = form.managerEmail && !L.isValidEmail(form.managerEmail);
+
+  const [account, setAccount] = useState(null);
+  const [olMsg, setOlMsg] = useState(null);
+  const [olBusy, setOlBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    outlook.currentAccount(form).then((a) => { if (live) setAccount(a); }).catch(() => { if (live) setAccount(null); });
+    return () => { live = false; };
+  }, [form.outlookClientId, form.outlookTenant]); // eslint-disable-line react-hooks/exhaustive-deps
+  const connectOutlook = async () => {
+    setOlBusy(true); setOlMsg(null);
+    try {
+      await flush();
+      const a = await outlook.connect(latest.current);
+      setAccount(a);
+      setOlMsg({ ok: true, text: `Connected as ${a.username}.` });
+    } catch (e) {
+      setOlMsg({ ok: false, text: e?.message || 'Could not connect.' });
+    } finally { setOlBusy(false); }
+  };
+  const disconnectOutlook = async () => {
+    try { await outlook.disconnect(latest.current); } catch { /* already signed out */ }
+    setAccount(null);
+    setOlMsg({ ok: true, text: 'Disconnected from Outlook on this browser.' });
+  };
 
   const runTest = async () => {
     setTest('busy');
@@ -154,6 +180,49 @@ export default function Settings({ store }) {
             <textarea rows={3} value={form.icpGood ?? ''} onChange={(e) => set({ icpGood: e.target.value })} />
           </Field>
         </div>
+      </section>
+
+      <section className="card">
+        <h2>Outlook sending</h2>
+        <p className="muted">Send approved emails straight from your Outlook (Microsoft 365) account, and find replies automatically. Needs a one-time app registration; see the setup guide.</p>
+        <div className="grid2">
+          <Field label="Client ID (Application ID)" hint="From the app registration in Microsoft Entra ID.">
+            <input type="text" value={form.outlookClientId || ''} onChange={(e) => set({ outlookClientId: e.target.value.trim() })} placeholder="00000000-0000-0000-0000-000000000000" spellCheck="false" />
+          </Field>
+          <Field label="Tenant" hint={'Your company\'s Directory (tenant) ID, or "organizations".'}>
+            <input type="text" value={form.outlookTenant || ''} onChange={(e) => set({ outlookTenant: e.target.value.trim() })} placeholder="organizations" spellCheck="false" />
+          </Field>
+        </div>
+        <p className="muted">Sign-in address to add in the app registration: <code>{outlook.redirectUri()}</code></p>
+        <div className="actions">
+          {account ? (
+            <>
+              <span className="pill good">Connected: {account.username}</span>
+              <button type="button" className="btn" onClick={disconnectOutlook}>Disconnect</button>
+            </>
+          ) : (
+            <button type="button" className="btn primary" disabled={olBusy || !form.outlookClientId} onClick={connectOutlook}>{olBusy ? 'Opening sign-in…' : 'Connect Outlook'}</button>
+          )}
+        </div>
+        {olMsg && <p className={`notice ${olMsg.ok ? 'good' : 'bad'}`} role="status">{olMsg.text}</p>}
+        <div className="grid3">
+          <Field label="Email font">
+            <input type="text" value={form.emailFont ?? 'Aptos'} onChange={(e) => set({ emailFont: e.target.value })} />
+          </Field>
+          <Field label="Font size (pt)">
+            <input type="number" min="8" max="20" value={form.emailFontSize ?? 11} onChange={(e) => set({ emailFontSize: Number(e.target.value) || 11 })} />
+          </Field>
+          <Field label="Seconds between sends" hint="Spaces out bulk sends so Outlook does not throttle them.">
+            <input type="number" min="1" max="60" value={form.sendPaceSeconds ?? 3} onChange={(e) => set({ sendPaceSeconds: Math.max(1, Number(e.target.value) || 3) })} />
+          </Field>
+          <Field label="Check for replies every (minutes)" hint="While the app is open. 0 turns it off.">
+            <input type="number" min="0" max="120" value={form.checkRepliesMinutes ?? 10} onChange={(e) => set({ checkRepliesMinutes: Math.max(0, Number(e.target.value) || 0) })} />
+          </Field>
+        </div>
+        <label className="checkrow">
+          <input type="checkbox" checked={form.orderByAccount !== false} onChange={(e) => set({ orderByAccount: e.target.checked })} />
+          <span>First emails go company by company: finish everyone at one company before starting the next</span>
+        </label>
       </section>
 
       <section className="card">

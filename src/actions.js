@@ -4,6 +4,7 @@
 import * as L from './lib/logic.js';
 import * as db from './lib/db.js';
 import * as ai from './lib/ai.js';
+import * as outlook from './lib/outlook.js';
 
 async function run(contactId, fn) {
   const contact = await db.getContact(contactId);
@@ -178,4 +179,68 @@ export async function copyText(text) {
     ta.remove();
     return done;
   }
+}
+
+/* ---------- Outlook: send approved drafts, check replies ---------- */
+
+/** Mark a draft as reviewed and ready to send (or take that back). */
+export async function setApproved(contactId, approved) {
+  const drafts = (await db.loadAll()).drafts;
+  const d = drafts.get(db.draftKey(contactId));
+  if (!d) return { ok: false, reason: 'Write the email first.' };
+  if (approved && !(String(d.subject || '').trim() && String(d.body || '').trim())) return { ok: false, reason: 'The email needs a subject and a body.' };
+  await db.putDraft({ ...d, approved: !!approved, updatedAt: Date.now() });
+  return { ok: true };
+}
+
+/**
+ * Send one approved draft through Outlook and record it exactly like "I sent it".
+ * Checks every rule first (first-touch guard, stop statuses, daily cap) so nothing is sent that the rules forbid.
+ */
+export async function sendViaOutlook(contactId) {
+  const [settings, activities, data] = await Promise.all([db.getSettings(), db.allActivities(), db.loadAll()]);
+  const contact = await db.getContact(contactId);
+  const d = data.drafts.get(db.draftKey(contactId));
+  if (!contact || !d) return { ok: false, reason: 'Nothing to send.' };
+  if (!d.approved) return { ok: false, reason: 'Not approved yet.' };
+  const now = new Date();
+  const dry = d.kind === 'reply'
+    ? L.applyReplySent(contact, d, now)
+    : L.applySent(contact, d, settings, now, L.sendsToday(activities, now));
+  if (!dry.ok) return dry;
+  const sent = await outlook.sendEmail(settings, {
+    to: contact.email,
+    cc: L.parseAddressList(d.cc),
+    subject: d.subject,
+    html: L.emailHtml(d.body, settings),
+    conversationId: d.kind === 'first' ? '' : contact.outlookConversationId || '',
+  });
+  const payload = { ...d, via: 'outlook', conversationId: sent.conversationId };
+  return d.kind === 'reply' ? markReplySent(contactId, payload) : markSent(contactId, payload);
+}
+
+/**
+ * Look in the Outlook inbox for replies, bounces and out-of-office messages since the last check.
+ * Replies stop the sequence (and pause the company); bounces mark the contact bounced.
+ */
+export async function checkOutlookReplies() {
+  const settings = await db.getSettings();
+  const since = settings.lastReplyCheckAt || new Date(Date.now() - 14 * 86400000).toISOString();
+  const started = new Date().toISOString();
+  const messages = await outlook.inboxSince(settings, since);
+  const found = { replies: 0, bounces: 0, auto: 0, paused: 0 };
+  for (const msg of messages.reverse()) {
+    const hit = L.classifyInbound(msg, await db.allContacts());
+    if (!hit) continue;
+    if (hit.type === 'auto') { found.auto++; continue; }
+    if (hit.type === 'bounce') {
+      const r = await run(hit.contact.id, (c) => L.applyBounce(c));
+      if (r.ok) found.bounces++;
+      continue;
+    }
+    const r = await pauseColleagues(await run(hit.contact.id, (c) => L.applyDetectedReply(c, msg)));
+    if (r.ok) { found.replies++; found.paused += r.paused || 0; }
+  }
+  await db.saveSettings({ ...(await db.getSettings()), lastReplyCheckAt: started });
+  return { ok: true, ...found, checked: messages.length };
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as db from './lib/db.js';
 import * as L from './lib/logic.js';
+import * as outlook from './lib/outlook.js';
+import * as actions from './actions.js';
 import Today from './screens/Today.jsx';
 import Contacts from './screens/Contacts.jsx';
 import Accounts from './screens/Accounts.jsx';
@@ -86,6 +88,24 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('oc-theme', theme); } catch { /* private mode: fine */ }
   }, [theme]);
+
+  // While the app is open and Outlook is connected, look for replies every few minutes.
+  const clientId = data?.settings?.outlookClientId;
+  const minutes = Number(data?.settings?.checkRepliesMinutes) || 0;
+  useEffect(() => {
+    if (!clientId || minutes <= 0) return undefined;
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const s = await db.getSettings();
+        if (await outlook.currentAccount(s)) { const r = await actions.checkOutlookReplies(); if (r.replies || r.bounces) reload(); }
+      } catch { /* shown when checking by hand */ } finally { busy = false; }
+    };
+    const t = setInterval(tick, minutes * 60000);
+    return () => clearInterval(t);
+  }, [clientId, minutes, reload]);
   useEffect(() => {
     const onHash = () => { setRoute(routeFromHash()); window.scrollTo({ top: 0 }); };
     window.addEventListener('hashchange', onHash);

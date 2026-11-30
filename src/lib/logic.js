@@ -40,6 +40,13 @@ export const DEFAULT_SETTINGS = {
   pitch: DEFAULT_PITCH,
   pauseCompanyOnReply: true,
   theme: 'light',
+  orderByAccount: true,
+  emailFont: 'Aptos',
+  emailFontSize: 11,
+  outlookClientId: '',
+  outlookTenant: 'organizations',
+  sendPaceSeconds: 3,
+  checkRepliesMinutes: 10,
   icpBest: 'Fintech, BFSI, Banking, Insurance, NBFC, Financial services, Payments, Lending, Wealth',
   icpGood: 'Technology, Software, SaaS, IT services, Internet, Cloud, Cybersecurity, Analytics, GCC',
   aiProvider: 'templates',
@@ -414,11 +421,13 @@ export function applySent(contact, draft, settings, now = new Date(), sentToday 
     nextFollowUpAt: hasNext ? nextFollowUpDate(now, gap, settings?.skipWeekends !== false) : null,
     lastSentAt: iso(now),
     firstSubject: kind === 'first' ? subject : contact.firstSubject,
+    outlookConversationId: clean(draft?.conversationId) || contact.outlookConversationId || '',
     skipUntil: null,
   };
   const activity = {
     contactId: contact.id, type: 'email_sent', kind, step, subject,
     body: clean(draft?.body), angle: clean(draft?.angle), cc: clean(draft?.cc), at: iso(now),
+    via: clean(draft?.via) || 'manual',
   };
   return ok(updated, [activity]);
 }
@@ -434,7 +443,7 @@ export function applyReplySent(contact, draft, now = new Date()) {
 export function applyReply(contact, sentiment = 'neutral', now = new Date()) {
   const keepMeeting = contact.status === 'meeting' && sentiment !== 'negative';
   return ok(
-    { ...contact, status: keepMeeting ? 'meeting' : 'replied', replySentiment: sentiment, nextFollowUpAt: null, skipUntil: null },
+    { ...contact, status: keepMeeting ? 'meeting' : 'replied', replySentiment: sentiment, replyNeedsReview: false, nextFollowUpAt: null, skipUntil: null },
     [{ contactId: contact.id, type: 'reply', sentiment, at: iso(now) }],
   );
 }
@@ -519,6 +528,7 @@ export function buildQueues(contacts, activities, settings, now = new Date()) {
     .filter((c) => nextEmailKind(c) === 'first' && !isSkipped(c, today))
     .map(withScore)
     .sort((a, b) => b._score.score - a._score.score || fullName(a).localeCompare(fullName(b)));
+  const ordered = settings?.orderByAccount === false ? eligible : groupByAccount(eligible);
 
   const followups = contacts
     .filter((c) => canFollowUp(c) && c.nextFollowUpAt && c.nextFollowUpAt <= today && !isSkipped(c, today))
@@ -545,7 +555,7 @@ export function buildQueues(contacts, activities, settings, now = new Date()) {
 
   return {
     cap, sentToday, remaining,
-    first: eligible.slice(0, remaining),
+    first: ordered.slice(0, remaining),
     firstEligible: eligible.length,
     followups, linkedin, replies,
   };
@@ -933,4 +943,77 @@ export function campaignStats(contacts, activities) {
   return [...rows.values()]
     .map((r) => ({ ...r, replies: r.replied.size, meetings: r.meetings.size, replyRate: pct(r.replied.size, r.emailed), replied: undefined }))
     .sort((a, b) => String(b.lastActivityAt || b.createdAt).localeCompare(String(a.lastActivityAt || a.createdAt)));
+}
+
+/* ---------- account order ---------- */
+
+/**
+ * Keep each company's contacts together. The list arrives best-first; companies are
+ * ordered by their best contact, and contacts inside a company keep their order.
+ */
+export function groupByAccount(list) {
+  const groups = new Map();
+  for (const c of list) {
+    const key = normaliseCompany(c.company) || `#${c.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  return [...groups.values()].flat();
+}
+
+/* ---------- email formatting ---------- */
+
+const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Plain-text email -> HTML in the chosen font (default Aptos 11pt). Blank lines make paragraphs. */
+export function emailHtml(text, settings = DEFAULT_SETTINGS) {
+  const font = clean(settings?.emailFont) || 'Aptos';
+  const size = Number(settings?.emailFontSize) > 0 ? Number(settings.emailFontSize) : 11;
+  const style = `font-family: ${escHtml(font)}, Calibri, Arial, sans-serif; font-size: ${size}pt; color: #000000;`;
+  const paras = String(text || '').replace(/\r\n/g, '\n').trim().split(/\n{2,}/)
+    .map((p) => `<p style="margin: 0 0 11pt 0;">${escHtml(p).replace(/\n/g, '<br>')}</p>`);
+  return `<div style="${style}">${paras.join('')}</div>`;
+}
+
+/** "a@x.com; b@y.com, bad" -> ['a@x.com', 'b@y.com'] */
+export function parseAddressList(text) {
+  return [...new Set(String(text || '').split(/[;,\s]+/).map(normaliseEmail).filter(isValidEmail))];
+}
+
+/* ---------- inbound mail (replies, bounces, out-of-office) ---------- */
+
+const AUTO_REPLY = /^(automatic reply|auto[- ]?reply|autoreply|out of (the )?office|ooo\b)/i;
+const BOUNCE_SUBJECT = /^(undeliverable|undelivered|delivery has failed|delivery status notification|mail delivery (failed|subsystem)|returned mail|failure notice)/i;
+const BOUNCE_FROM = /(postmaster|mailer-daemon|microsoftexchange|mail delivery)/i;
+const DONE = ['replied', 'meeting', 'bounced', 'optout', 'suppressed'];
+
+/**
+ * Decide what an incoming message means for our contacts.
+ * msg: { from, subject, bodyPreview, conversationId, receivedDateTime }
+ * Returns { type: 'reply' | 'bounce' | 'auto', contact } or null when it is not about a contact.
+ */
+export function classifyInbound(msg, contacts) {
+  const from = normaliseEmail(msg?.from);
+  const subject = clean(msg?.subject);
+  const text = `${subject} ${clean(msg?.bodyPreview)}`.toLowerCase();
+  const emailed = contacts.filter((c) => (c.step || 0) > 0 && isValidEmail(c.email));
+
+  if (BOUNCE_FROM.test(from) || BOUNCE_SUBJECT.test(subject)) {
+    const contact = emailed.find((c) => text.includes(c.email)) || emailed.find((c) => c.outlookConversationId && c.outlookConversationId === msg?.conversationId);
+    return contact && !DONE.includes(contact.status) ? { type: 'bounce', contact } : null;
+  }
+  const contact = emailed.find((c) => c.outlookConversationId && c.outlookConversationId === msg?.conversationId) || emailed.find((c) => c.email === from);
+  if (!contact) return null;
+  if (AUTO_REPLY.test(subject) || /out of (the )?office/.test(text)) return { type: 'auto', contact };
+  if (DONE.includes(contact.status)) return null;
+  if (contact.lastSentAt && msg?.receivedDateTime && msg.receivedDateTime < contact.lastSentAt) return null;
+  return { type: 'reply', contact };
+}
+
+/** A reply found in Outlook: stop the sequence, mark it for the user to classify. */
+export function applyDetectedReply(contact, msg, now = new Date()) {
+  const r = applyReply(contact, 'neutral', now);
+  r.contact = { ...r.contact, replyNeedsReview: true };
+  r.activities[0] = { ...r.activities[0], via: 'outlook', preview: clean(msg?.bodyPreview).slice(0, 300) };
+  return r;
 }

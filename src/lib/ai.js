@@ -84,12 +84,21 @@ function threadBlock(thread = []) {
     .join('\n\n');
 }
 
-export function buildUserPrompt({ contact, kind, step = 1, thread = [] }) {
+export const STYLE_HINTS = [
+  'Open with the single most relevant fact from the notes, stated plainly.',
+  'Open with a short, specific question about their hiring situation.',
+  'Open with what someone in their role is usually measured on, then connect it to the fact.',
+  'Open with the business consequence of the fact (time, cost or risk), in one sentence.',
+  'Open by naming the change at their company and why it makes hiring harder right now.',
+];
+
+export function buildUserPrompt({ contact, kind, step = 1, thread = [], style = '' }) {
   const who = contactBlock(contact);
   if (kind === 'first') {
     return `${who}\n\nWrite the FIRST email to this person.\n` +
       'Structure: Curiosity -> Problem -> Value -> Offer -> Reason to act -> CTA.\n' +
       'Length: 90-140 words in the body. Subject: specific, under 8 words.\n' +
+      (style ? `Style for this email: ${style} Do not use stock openers such as "I hope this finds you well".\n` : '') +
       'Return JSON: {"subject": string, "body": string, "angle": string (3-6 words naming the angle), "evidence_used": string[] (phrases taken from the research notes, empty if none), "low_evidence": boolean}';
   }
   if (kind === 'followup') {
@@ -419,7 +428,8 @@ export async function generateDraft({ contact, kind, step = 1, thread = [], sett
   if (provider === 'templates') {
     draft = templateDraft({ contact, kind, step });
   } else {
-    const text = await callProvider(settings, buildSystemPrompt(settings), buildUserPrompt({ contact, kind, step, thread }));
+    const style = STYLE_HINTS[Math.floor(Math.random() * STYLE_HINTS.length)];
+    const text = await callProvider(settings, buildSystemPrompt(settings), buildUserPrompt({ contact, kind, step, thread, style }));
     draft = normaliseDraft(parseAiJson(text));
     if (!draft.body) throw new Error('The AI answer had no email body. Please try again.');
     if (!(contact.notes || '').trim()) draft.lowEvidence = true;
