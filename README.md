@@ -35,6 +35,31 @@ npm test        # checks every business rule
 npm run build   # creates the dist/ folder for deployment
 ```
 
+## Accounts and server (recommended)
+
+With the server, data is saved in MongoDB under each person's account, so it works on any computer and survives clearing the browser. Without it, the same app keeps working browser-only.
+
+**What runs where**
+- `server/`: Express API plus the built app in one Node service. MongoDB (Atlas) stores users, contacts, activities, drafts and settings. AI keys are never sent to the server.
+- On start the app checks `/api/health`: on the server it asks you to sign in; anywhere else it uses the browser.
+
+**Deploy on Render (free)**
+1. Create a free MongoDB Atlas cluster (M0). Database Access: add a user. Network Access: allow `0.0.0.0/0` (Render's free plan has no fixed IP). Copy the connection string.
+2. On Render: New, Web Service, this repository. Build `npm install && npm run build`, start `npm start`, health check `/api/health`. Or New, Blueprint, which reads `render.yaml`.
+3. Environment: `MONGODB_URI` (the Atlas string), `JWT_SECRET` (a long random string), `ALLOWED_EMAILS` (comma-separated emails allowed to sign up; empty means anyone).
+4. Open the service address, create your account, and click "Move my data" if old browser data is offered. That only works in the same browser and address the data was saved in; otherwise restore a backup file in Settings.
+5. Outlook: add `<service address>/redirect.html` as an SPA redirect URI in the Entra app registration.
+
+Render's free web services sleep when idle; the first visit after a pause can take up to a minute.
+
+**Run it locally**
+
+```bash
+npm run build && npm run dev:server
+```
+
+Opens on http://localhost:8080 with a throwaway in-memory database (MongoDB is downloaded once, about 600 MB). `npm run dev -- --mode api` runs the live-reloading app against it. `npm run test:server` runs the server tests.
+
 ## Deploy for free
 
 **Netlify Drop (no account setup, 1 minute)**

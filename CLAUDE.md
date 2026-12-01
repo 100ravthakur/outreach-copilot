@@ -12,13 +12,17 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 ## Commands
 
 - `npm run dev` : dev server on http://localhost:5183
+- `npm run test:server` : server tests against an in-memory MongoDB (`tests/server.test.mjs`).
+- `npm run dev:server` : the real server on :8080 with a throwaway database; `npm run dev -- --mode api` proxies /api to it.
+- `npm start` : production server (needs MONGODB_URI and JWT_SECRET).
 - `npm test` : `node tests/logic.test.mjs` (Node assert, no framework). Run after every change to `logic.js` or `ai.js`.
 - `npm run build` : production build into `dist/`
 
 ## Code map
 
 - `src/lib/logic.js` : ALL business rules as pure functions (no React, no storage, no network). Scoring, dedupe, import, send rules, schedules, Today queues, Outlook link, dashboard stats, CSV export, example contacts.
-- `src/lib/db.js` : the ONLY file that touches storage. Dexie tables: `contacts`, `activities`, `drafts`, `settings`. Backup, restore, delete-all.
+- `src/lib/db.js` : the ONLY storage entry point. `initStorage()` picks `remotedb.js` (the server, when `/api/health` answers) or `localdb.js` (IndexedDB via Dexie). Both expose the same functions. The AI key always stays in the browser (`oc-ai-key` in localStorage on the server path).
+- `server/` : Express 5 + Mongoose. `app.js` = API (JWT sign-in, invite list via ALLOWED_EMAILS, per-user data that keeps numeric ids) and serves `dist/`; `models.js` = collections; `index.js` = production start (MONGODB_URI, JWT_SECRET); `dev.js` = local run on an in-memory MongoDB. The server imports `src/lib/logic.js` for shared rules.
 - `src/lib/outlook.js` : the ONLY file that talks to Microsoft Graph (MSAL pop-up sign-in, send as the user, reply in thread via createReply, read inbox). `public/redirect.html` is the pop-up return page.
 - `src/lib/ai.js` : the ONLY file that calls an AI provider. Providers (templates, Gemini, Groq, Anthropic), prompts, JSON parsing, friendly errors, templates.
 - `src/actions.js` : glue. Re-reads the contact from storage, runs a `logic.js` rule, commits contact + activities.
@@ -63,7 +67,7 @@ AI rules: never invent facts about the prospect; use only the contact's research
 
 ## Roadmap
 
-1. Supabase storage behind `db.js` (sync across devices, team use).
+1. Done: Express + MongoDB accounts (`server/`). Next: scheduled jobs on the server (overnight research, sending and reply checks while the app is closed) and AI keys held server-side.
 2. Microsoft Graph (`Mail.Send`, `Mail.ReadWrite`; needs IT admin consent): real Outlook drafts, automatic reply and bounce detection.
 3. Claude API through a small server, so no key sits in the browser.
 4. Research automation: done in the browser (web search + paste). Next: a server for scheduled research and higher limits.

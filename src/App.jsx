@@ -9,6 +9,7 @@ import Accounts from './screens/Accounts.jsx';
 import ImportScreen from './screens/Import.jsx';
 import Dashboard from './screens/Dashboard.jsx';
 import Settings from './screens/Settings.jsx';
+import SignIn from './components/SignIn.jsx';
 
 const SECTIONS = [
   ['Overview', [['dashboard', 'Dashboard'], ['today', 'Today']]],
@@ -41,7 +42,7 @@ function initials(name) {
   return (parts.length ? parts.slice(0, 2).map((p) => p[0]).join('') : 'Me').toUpperCase();
 }
 
-function TopBar({ route, settings }) {
+function TopBar({ route, settings, mode }) {
   const [q, setQ] = useState('');
   const label = ROUTES.find(([k]) => k === route)?.[1] || '';
   const search = (e) => {
@@ -57,6 +58,7 @@ function TopBar({ route, settings }) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input type="search" aria-label="Search contacts" placeholder="Search contacts, companies, notes…" value={q} onChange={(e) => setQ(e.target.value)} />
       </form>
+      {mode === 'server' && <button type="button" className="btn quiet small" onClick={() => db.account.logout()}>Sign out</button>}
       <div className="me">
         <span className="avatar" aria-hidden="true">{initials(settings.senderName)}</span>
         <span className="me-text">
@@ -72,16 +74,47 @@ export default function App() {
   const [route, setRoute] = useState(routeFromHash);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [mode, setMode] = useState(null); // 'server' | 'local'
+  const [needSignIn, setNeedSignIn] = useState(false);
+  const [moveOffer, setMoveOffer] = useState(0);
 
   const reload = useCallback(async () => {
     try {
       setData(await db.loadAll());
     } catch (e) {
-      setLoadError(e?.message || 'Could not open the browser database.');
+      if (db.storageMode() === 'server' && !db.account.currentUser()) { setNeedSignIn(true); return; }
+      setLoadError(e?.message || 'Could not open your data.');
     }
   }, []);
 
-  useEffect(() => { reload(); }, [reload]);
+  // Start-up: on the server, sign in first; otherwise use this browser.
+  const start = useCallback(async () => {
+    const m = await db.initStorage();
+    setMode(m);
+    if (m === 'server' && !db.account.currentUser()) { setNeedSignIn(true); return; }
+    setNeedSignIn(false);
+    await reload();
+    if (m === 'server') {
+      // Offer to move data saved in this browser before the server existed.
+      try {
+        const [mine, here] = await Promise.all([db.allContacts(), db.localStore.allContacts()]);
+        if (!mine.length && here.length && localStorage.getItem('oc-moved') !== '1') setMoveOffer(here.length);
+      } catch { /* nothing to move */ }
+    }
+  }, [reload]);
+  useEffect(() => { start(); }, [start]);
+  useEffect(() => {
+    const out = () => { setData(null); setNeedSignIn(true); };
+    window.addEventListener('oc-signed-out', out);
+    return () => window.removeEventListener('oc-signed-out', out);
+  }, []);
+  const moveData = async () => {
+    const backup = await db.localStore.exportBackup();
+    await db.restoreBackup(backup);
+    try { localStorage.setItem('oc-moved', '1'); } catch { /* fine */ }
+    setMoveOffer(0);
+    await reload();
+  };
   // Theme: light unless the user picks Dark or "Match my computer" in Settings.
   const theme = data?.settings?.theme || 'light';
   useEffect(() => {
@@ -117,10 +150,11 @@ export default function App() {
     [data],
   );
 
+  if (needSignIn) return <SignIn onDone={start} />;
   if (loadError) return <div className="boot"><p className="notice bad">{loadError}</p></div>;
   if (!data) return <div className="boot">Opening your data…</div>;
 
-  const store = { ...data, queues, reload };
+  const store = { ...data, queues, reload, mode };
   const todayCount = queues.first.length + queues.followups.length + queues.linkedin.length + queues.replies.length;
 
   return (
@@ -147,12 +181,21 @@ export default function App() {
         </div>
         <div className="nav-card">
           <strong>{todayCount ? `${todayCount} to do today` : 'All caught up'}</strong>
-          <p>{todayCount ? 'Emails, follow-ups and LinkedIn notes are waiting.' : 'Your data stays in this browser.'}</p>
+          <p>{todayCount ? 'Emails, follow-ups and LinkedIn notes are waiting.' : mode === 'server' ? 'Saved in your account.' : 'Your data stays in this browser.'}</p>
           <a className="btn primary" href="#today">Open Today</a>
         </div>
       </nav>
       <main className="main">
-        <TopBar route={route} settings={data.settings} />
+        <TopBar route={route} settings={data.settings} mode={mode} />
+        {moveOffer > 0 && (
+          <div className="notice good move-offer" role="status">
+            <span>This browser still has {moveOffer} contact{moveOffer === 1 ? '' : 's'} from before you had an account. Move them, with their history and settings, into your account?</span>
+            <span className="actions tight">
+              <button type="button" className="btn primary small" onClick={moveData}>Move my data</button>
+              <button type="button" className="btn small" onClick={() => { try { localStorage.setItem('oc-moved', '1'); } catch { /* fine */ } setMoveOffer(0); }}>Not now</button>
+            </span>
+          </div>
+        )}
         <div key={route} className="route">
           {route === 'dashboard' && <Dashboard store={store} />}
           {route === 'today' && <Today store={store} />}

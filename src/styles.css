@@ -544,3 +544,10 @@ progress { accent-color: var(--accent); width: 160px; height: 10px; }
 .send-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--accent-soft); }
 .send-bar .muted { flex: 1 1 220px; }
 @media (max-width: 760px) { .review-main { grid-template-columns: minmax(0, 1fr); } }
+
+/* Sign-in */
+.signin-wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4); }
+.signin { width: min(420px, 100%); gap: var(--space-3); }
+.signin .brand { padding: 0 0 var(--space-2); }
+.signin h1 { font-size: 1.4rem; }
+.move-offer { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; }

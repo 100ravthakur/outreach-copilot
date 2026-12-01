@@ -268,7 +268,7 @@ export default function Settings({ store }) {
 
       <section className="card">
         <h2>Backup</h2>
-        <p className="muted">Your data lives only in this browser on this PC. Download a backup every week, and before clearing browser data.</p>
+        <p className="muted">{store.mode === 'server' ? `Your data is saved in your account on the server (${db.account.currentUser()?.email || ''}). A backup file is still a good idea once a week.` : 'Your data lives only in this browser on this PC. Download a backup every week, and before clearing browser data.'}</p>
         <div className="actions">
           <button type="button" className="btn" onClick={downloadBackup}>Download backup</button>
           <label className="btn filebtn">Restore from backup<input type="file" accept=".json,application/json" onChange={pickRestore} /></label>
@@ -287,7 +287,7 @@ export default function Settings({ store }) {
 
       <section className="card">
         <h2>Delete everything</h2>
-        <p className="muted">Removes all contacts, history, drafts and settings from this browser. This cannot be undone.</p>
+        <p className="muted">{store.mode === 'server' ? 'Removes all contacts, history, drafts and settings from your account. This cannot be undone.' : 'Removes all contacts, history, drafts and settings from this browser. This cannot be undone.'}</p>
         <ConfirmButton label="Delete all data" question="Delete all contacts, history and settings?" confirmLabel="Yes, delete everything" onConfirm={wipe} />
       </section>
     </div>

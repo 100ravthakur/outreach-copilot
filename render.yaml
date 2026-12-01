@@ -1,5 +1,24 @@
-# Render blueprint: free static site built from this repository.
+# Render blueprint.
+# outreach-copilot-app: the app + API + MongoDB accounts (use this one).
+# outreach-copilot: the original browser-only static site (data stays in each browser).
 services:
+  - type: web
+    name: outreach-copilot-app
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ALLOWED_EMAILS
+        sync: false
+
   - type: web
     name: outreach-copilot
     runtime: static
