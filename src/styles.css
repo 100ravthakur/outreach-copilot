@@ -551,3 +551,12 @@ progress { accent-color: var(--accent); width: 160px; height: 10px; }
 .signin .brand { padding: 0 0 var(--space-2); }
 .signin h1 { font-size: 1.4rem; }
 .move-offer { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; }
+.google-box { display: flex; justify-content: center; min-height: 44px; }
+.or-line { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: 0.82rem; }
+.or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+/* Clipped pages */
+.clips ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.clips li { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+.clips li.used { opacity: 0.75; }
+.clip-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

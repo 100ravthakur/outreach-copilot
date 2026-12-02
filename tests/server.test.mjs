@@ -1,23 +1,42 @@
-// Server tests against a real MongoDB running in memory. Run with: npm run test:server
+// Server tests against a real PostgreSQL running in-process (PGlite). Run with: npm run test:server
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server-core';
+import { PGlite } from '@electric-sql/pglite';
+import { createStore, fromPGlite, fromPool, migrate } from '../server/store.js';
 import { createApp } from '../server/app.js';
 import * as L from '../src/lib/logic.js';
 
-let mongo, server, base;
+let pgdb, sql, server, base, socket, pool;
 before(async () => {
-  mongo = await MongoMemoryServer.create();
-  await mongoose.connect(mongo.getUri());
-  const app = createApp({ jwtSecret: 'test-secret-1234567890', allowedEmails: ['jay@talentifi.example.com', 'sam@talentifi.example.com'], distDir: '/nonexistent' });
+  pgdb = new PGlite();
+  if (process.env.PG_DRIVER === 'pool') {
+    // Same tests through node-postgres (the production driver) over a real Postgres wire connection.
+    const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket');
+    const pg = (await import('pg')).default;
+    socket = new PGLiteSocketServer({ db: pgdb, port: 0, host: '127.0.0.1' });
+    await socket.start();
+    pool = new pg.Pool({ connectionString: `postgres://postgres@${socket.getServerConn()}/postgres`, max: 1 });
+    sql = fromPool(pool);
+  } else {
+    sql = fromPGlite(pgdb);
+  }
+  await migrate(sql);
+  // Fake Google check: tokens look like "good:<email>:<name>", "unverified:<email>" or anything else (invalid).
+  const verifyGoogleToken = async (t) => {
+    const [kind, email, name = ''] = String(t).split(':');
+    if (kind === 'good') return { email, email_verified: true, name, sub: `g-${email}` };
+    if (kind === 'unverified') return { email, email_verified: false, sub: 'x' };
+    throw new Error('bad token');
+  };
+  const app = createApp({ store: createStore(sql), jwtSecret: 'test-secret-1234567890', allowedEmails: ['jay@talentifi.example.com', 'sam@talentifi.example.com', 'gina@talentifi.example.com'], distDir: '/nonexistent', googleClientId: 'test-client.apps.googleusercontent.com', verifyGoogleToken });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => {
   await new Promise((r) => server.close(r));
-  await mongoose.disconnect();
-  await mongo.stop();
+  if (pool) await pool.end();
+  if (socket) await socket.stop();
+  await pgdb.close();
 });
 
 const call = async (method, path, body, token) => {
@@ -33,7 +52,7 @@ const register = async (email, password = 'correct-horse-1', name = 'Jay') => ca
 test('health says this is the Outreach Copilot server', async () => {
   const r = await call('GET', '/api/health');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { ok: true, app: 'outreach-copilot', registration: 'invite' });
+  assert.deepEqual(r.json, { ok: true, app: 'outreach-copilot', registration: 'invite', googleClientId: 'test-client.apps.googleusercontent.com' });
 });
 
 test('sign-up is limited to the invite list, needs a real password, and logs in', async () => {
@@ -106,7 +125,8 @@ test('settings are saved but the AI key never reaches the server', async () => {
   const s = (await call('GET', '/api/data', null, token)).json.settings;
   assert.equal(s.managerEmail, 'boss@talentifi.example.com');
   assert.equal(s.aiKey, '');
-  const raw = await mongoose.connection.db.collection('settings').find({}).toArray();
+  const raw = (await sql.query('SELECT data FROM settings')).rows;
+  assert.ok(raw.length > 0);
   assert.ok(!JSON.stringify(raw).includes('sk-secret'));
 });
 
@@ -136,4 +156,80 @@ test('backup and restore round-trip, and ids continue after a restore', async ()
 test('unknown API routes still need sign-in', async () => {
   const r = await call('GET', '/api/nope', null, null);
   assert.equal(r.status, 401);
+});
+
+test('Sign in with Google: verified, invite-only, creates the account once, links existing accounts', async () => {
+  assert.equal((await call('POST', '/api/auth/google', { credential: 'garbage' })).status, 401);
+  assert.equal((await call('POST', '/api/auth/google', { credential: 'unverified:gina@talentifi.example.com' })).status, 401);
+  assert.equal((await call('POST', '/api/auth/google', { credential: 'good:outsider@gmail.example.com:Out' })).status, 403);
+  const first = await call('POST', '/api/auth/google', { credential: 'good:Gina@talentifi.example.com:Gina Rao' });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.user.email, 'gina@talentifi.example.com');
+  const data = (await call('GET', '/api/data', null, first.json.token)).json;
+  assert.equal(data.settings.senderName, 'Gina Rao');
+  const again = await call('POST', '/api/auth/google', { credential: 'good:gina@talentifi.example.com:Gina Rao' });
+  assert.equal(again.status, 200);
+  const users = (await sql.query("SELECT count(*)::int AS n FROM users WHERE email = 'gina@talentifi.example.com'")).rows[0].n;
+  assert.equal(users, 1);
+  // A Google-only account cannot be used with a password.
+  const pw = await call('POST', '/api/auth/login', { email: 'gina@talentifi.example.com', password: 'anything-123' });
+  assert.equal(pw.status, 401);
+  assert.match(pw.json.error, /Google/);
+  // An existing email/password account can also use Google with the same address.
+  const linked = await call('POST', '/api/auth/google', { credential: 'good:jay@talentifi.example.com:Jay' });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.json.user.email, 'jay@talentifi.example.com');
+});
+
+test('a contact from another account cannot be overwritten, and saves are all-or-nothing', async () => {
+  const jay = (await call('POST', '/api/auth/login', { email: 'jay@talentifi.example.com', password: 'correct-horse-1' })).json.token;
+  const { json: { ids } } = await call('POST', '/api/contacts', { contacts: [L.newContact({ firstName: 'Tx', email: 'tx@x.example.com' })] }, jay);
+  const before = (await call('GET', '/api/activities', null, jay)).json.activities.length;
+  // A missing contact id: nothing saved, no stray activities.
+  assert.equal((await call('PUT', '/api/contacts/999999', { contact: { firstName: 'Ghost' }, activities: [{ type: 'email_sent' }] }, jay)).status, 404);
+  assert.equal((await call('GET', '/api/activities', null, jay)).json.activities.length, before);
+  const rows = (await sql.query('SELECT id, data FROM contacts WHERE id = $1', [ids[0]])).rows;
+  assert.equal(rows[0].data.id, rows[0].id);
+});
+
+test('the browser extension: allowed origin, extension key, match, attach, new contact', async () => {
+  const ext = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const pre = await fetch(base + '/api/clips/match', { method: 'OPTIONS', headers: { Origin: ext, 'Access-Control-Request-Method': 'POST' } });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), ext);
+  const evil = await fetch(base + '/api/health', { headers: { Origin: 'https://evil.example.com' } });
+  assert.equal(evil.headers.get('access-control-allow-origin'), null);
+
+  const sam = (await call('POST', '/api/auth/login', { email: 'sam@talentifi.example.com', password: 'another-pass-2' })).json.token;
+  const key = (await call('POST', '/api/auth/extension-key', null, sam)).json.key;
+  assert.ok(key && key !== sam);
+  await call('POST', '/api/contacts', { contacts: [
+    L.newContact({ firstName: 'Asha', lastName: 'Rao', company: 'Acme Fintech', email: 'asha@acme.co.in', linkedin: 'https://www.linkedin.com/in/asha-rao/' }),
+  ] }, key);
+
+  const profile = { url: 'https://www.linkedin.com/in/asha-rao/?trk=1', title: 'Asha Rao | LinkedIn', text: 'Hiring 12 engineers in Pune', kind: 'linkedin-profile', profile: { name: 'Asha Rao', headline: 'CHRO at Acme Fintech' } };
+  const m = (await call('POST', '/api/clips/match', { clip: profile }, key)).json;
+  assert.equal(m.matches[0].name, 'Asha Rao');
+  assert.equal(m.matches[0].strength, 3);
+  assert.equal(m.suggestion, null);
+  const att = await call('POST', '/api/clips/attach', { contactId: m.matches[0].id, clip: profile }, key);
+  assert.equal(att.status, 200);
+  const stored = (await call('GET', `/api/contacts/${m.matches[0].id}`, null, key)).json.contact;
+  assert.equal(stored.clips[0].text, 'Hiring 12 engineers in Pune');
+  assert.ok((await call('GET', '/api/activities', null, key)).json.activities.some((a) => a.type === 'clipped'));
+
+  const other = { url: 'https://www.linkedin.com/in/vikram-b/', title: 'Vikram Bose | LinkedIn', text: 'Raised Series A', kind: 'linkedin-profile', profile: { name: 'Vikram Bose', headline: 'Co-Founder & CEO at Lumen Ridge' } };
+  const m2 = (await call('POST', '/api/clips/match', { clip: other }, key)).json;
+  assert.equal(m2.matches.length, 0);
+  assert.deepEqual([m2.suggestion.firstName, m2.suggestion.company], ['Vikram', 'Lumen Ridge']);
+  const added = await call('POST', '/api/clips/new-contact', { clip: other, fields: { email: 'vikram@lumenridge.example.com' } }, key);
+  assert.equal(added.status, 201);
+  assert.equal(added.json.contact.company, 'Lumen Ridge');
+  const again = await call('POST', '/api/clips/new-contact', { clip: other }, key);
+  assert.equal(again.json.existing, true);
+  assert.equal((await call('GET', '/api/contacts', null, key)).json.contacts.filter((c) => c.firstName === 'Vikram').length, 1);
+
+  // Another user's key cannot attach to this contact.
+  const jay = (await call('POST', '/api/auth/login', { email: 'jay@talentifi.example.com', password: 'correct-horse-1' })).json.token;
+  assert.equal((await call('POST', '/api/clips/attach', { contactId: m.matches[0].id, clip: profile }, jay)).status, 404);
 });

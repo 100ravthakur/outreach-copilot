@@ -63,6 +63,13 @@ export default function Settings({ store }) {
     setOlMsg({ ok: true, text: 'Disconnected from Outlook on this browser.' });
   };
 
+  const [extKey, setExtKey] = useState(null);
+  const [extMsg, setExtMsg] = useState(null);
+  const makeExtKey = async () => {
+    setExtMsg(null);
+    try { setExtKey((await db.account.extensionKey()).key); } catch (e) { setExtMsg({ ok: false, text: e?.message || 'Could not create a key.' }); }
+  };
+
   const runTest = async () => {
     setTest('busy');
     try { setTest({ ok: true, text: await ai.testProvider(latest.current) }); }
@@ -265,6 +272,24 @@ export default function Settings({ store }) {
           {test && test !== 'busy' && <span className={`notice inline-note ${test.ok ? 'good' : 'bad'}`} role="status">{test.text}</span>}
         </div>
       </section>
+
+      {store.mode === 'server' && (
+        <section className="card">
+          <h2>Browser extension</h2>
+          <p className="muted">The Outreach Copilot extension clips the page you are looking at (a LinkedIn profile or post, a company website, a careers page, a news article) into the matching contact, or adds the person as a new contact. Paste these two values into the extension once.</p>
+          <div className="grid2">
+            <Field label="Server address"><input type="text" readOnly value={window.location.origin} onFocus={(e) => e.target.select()} /></Field>
+            <Field label="Extension key" hint="Valid for 180 days. Treat it like a password: anyone with it can add to your account.">
+              <input type="text" readOnly value={extKey || ''} placeholder="Click Create key" onFocus={(e) => e.target.select()} />
+            </Field>
+          </div>
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={makeExtKey}>{extKey ? 'Create a new key' : 'Create key'}</button>
+            {extKey && <button type="button" className="btn" onClick={async () => setExtMsg({ ok: true, text: (await actions.copyText(extKey)) ? 'Key copied.' : 'Select the key and copy it.' })}>Copy key</button>}
+          </div>
+          {extMsg && <p className={`notice ${extMsg.ok ? 'good' : 'bad'}`} role="status">{extMsg.text}</p>}
+        </section>
+      )}
 
       <section className="card">
         <h2>Backup</h2>

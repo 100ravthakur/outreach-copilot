@@ -168,7 +168,7 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
 
       <div className="research-toggle">
         <button type="button" className="btn small" aria-expanded={showResearch} onClick={() => setShowResearch((v) => !v)}>
-          {showResearch ? 'Hide research' : researched ? 'Research found: review' : 'Research with AI'}
+          {showResearch ? 'Hide research' : (contact.clips || []).some((c) => !c.used) ? `Clipped pages (${(contact.clips || []).filter((c) => !c.used).length}): review` : researched ? 'Research found: review' : 'Research with AI'}
         </button>
       </div>
       {showResearch && <ResearchPanel contact={contact} store={store} onUseForEmail={writeFromResearch} />}

@@ -844,6 +844,50 @@ test('first emails can carry a style hint so wording varies', () => {
   assert.equal(new Set(AI.STYLE_HINTS).size, AI.STYLE_HINTS.length);
 });
 
+section('Clipped pages');
+test('a clipped page is matched to the right contacts, strongest first', () => {
+  const asha = { ...mk({ firstName: 'Asha', company: 'Acme Fintech Pvt Ltd', email: 'asha@acme.co.in', linkedin: 'https://www.linkedin.com/in/asha-rao-1' }) };
+  const ravi = { ...mk({ firstName: 'Ravi', company: 'Acme Fintech', email: 'ravi@acme.co.in' }) };
+  const gmail = { ...mk({ firstName: 'Gee', company: 'Gmail Person', email: 'someone@gmail.com' }) };
+  const beta = { ...mk({ firstName: 'Bea', company: 'Beta Bank', email: 'bea@betabank.example.com' }) };
+  const list = [asha, ravi, gmail, beta];
+  const byProfile = L.matchClip({ url: 'https://in.linkedin.com/in/Asha-Rao-1/?trk=x', title: 'Asha Rao | LinkedIn' }, list);
+  assert.equal(byProfile[0].contact.id, asha.id);
+  assert.equal(byProfile[0].strength, 3);
+  const bySite = L.matchClip({ url: 'https://careers.acme.co.in/jobs', title: 'Careers' }, list);
+  assert.deepEqual(bySite.map((m) => m.contact.id).sort(), [asha.id, ravi.id].sort());
+  assert.ok(bySite.every((m) => m.strength === 2));
+  assert.equal(L.matchClip({ url: 'https://mail.google.com/x', title: 'Inbox' }, list).length, 0);
+  const byName = L.matchClip({ url: 'https://news.example.org/a', title: 'Beta Bank opens a Pune tech centre' }, list);
+  assert.deepEqual(byName.map((m) => [m.contact.id, m.strength]), [[beta.id, 1]]);
+  const lumen = { ...mk({ firstName: 'Vik', company: 'Lumen Ridge Payments', email: 'v@lumenridge.example.net' }) };
+  const short = { ...mk({ firstName: 'Sho', company: 'Beta Payments', email: 's@betapay.example.net' }) };
+  const news = L.matchClip({ url: 'https://news.example.org/b', title: 'Lumen Ridge raises Series A; Beta wins award' }, [lumen, short]);
+  assert.deepEqual(news.map((m) => m.contact.id), [lumen.id]);
+});
+test('a LinkedIn profile becomes a new contact with title and company', () => {
+  const c = L.contactFromProfile({ url: 'https://www.linkedin.com/in/meera-k/?x=1', profile: { name: 'Meera Kulkarni', headline: 'Chief People Officer at Paylattice | Ex-HDFC' } });
+  assert.deepEqual(c, { firstName: 'Meera', lastName: 'Kulkarni', title: 'Chief People Officer', company: 'Paylattice', linkedin: 'https://www.linkedin.com/in/meera-k/' });
+  const d = L.contactFromProfile({ url: 'https://www.linkedin.com/in/x/', title: 'Arjun Sethi - VP Engineering - Northwind | LinkedIn', profile: { headline: 'VP Engineering' } });
+  assert.equal(d.firstName, 'Arjun');
+  assert.equal(d.title, 'VP Engineering');
+});
+test('clips are kept newest first, capped, de-duplicated by address, and logged', () => {
+  let c = { ...mk(), id: 5 };
+  for (let i = 0; i < 12; i++) c = L.applyClip(c, { url: `https://x.example.com/${i}`, title: `P${i}`, text: 'x'.repeat(20000) }, THU).contact;
+  assert.equal(c.clips.length, L.CLIPS_PER_CONTACT);
+  assert.equal(c.clips[0].title, 'P11');
+  assert.equal(c.clips[0].text.length, L.CLIP_TEXT_LIMIT);
+  const r = L.applyClip(c, { url: 'https://x.example.com/11', title: 'P11 again', kind: 'linkedin-post' }, THU);
+  assert.equal(r.contact.clips.filter((x) => x.url === 'https://x.example.com/11').length, 1);
+  assert.equal(r.contact.clips[0].kind, 'linkedin-post');
+  assert.equal(r.activities[0].type, 'clipped');
+  const id = r.contact.clips[0].id;
+  assert.equal(L.applyClipDone(r.contact, id).contact.clips[0].used, true);
+  assert.equal(L.applyClipDone(r.contact, id, true).contact.clips.length, L.CLIPS_PER_CONTACT - 1);
+  assert.match(L.clipForResearch({ url: 'https://a.example.com', title: 'T', text: 'Hiring' }), /^Source URL: https:\/\/a.example.com\nPage title: T\n\nHiring$/);
+});
+
 for (const [name, fn] of queue) {
   if (name === null) { console.log(`\n${fn}`); continue; }
   try { await fn(); passed++; console.log(`  ok   ${name}`); }

@@ -1017,3 +1017,100 @@ export function applyDetectedReply(contact, msg, now = new Date()) {
   r.activities[0] = { ...r.activities[0], via: 'outlook', preview: clean(msg?.bodyPreview).slice(0, 300) };
   return r;
 }
+
+/* ---------- clipped pages (browser extension) ---------- */
+
+export const CLIP_TEXT_LIMIT = 15000;
+export const CLIPS_PER_CONTACT = 10;
+
+/** "https://www.acme.co.in/careers" -> "acme.co.in" */
+export function siteDomain(url) {
+  return sourceDomain(url);
+}
+const FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'proton.me', 'protonmail.com', 'rediffmail.com', 'aol.com']);
+const emailDomain = (e) => (normaliseEmail(e).split('@')[1] || '');
+// Names shared by many unrelated sites or mailboxes: never treat these as one company.
+const GENERIC_STEMS = new Set(['example', 'google', 'microsoft', 'onmicrosoft', 'outlook', 'office', 'linkedin', 'github', 'wordpress', 'blogspot', 'medium', 'substack', 'notion', 'zoho', 'yahoo', 'mail', 'amazonaws', 'cloudfront', 'herokuapp', 'vercel', 'netlify', 'onrender', 'wixsite', 'squarespace', 'webflow', 'myshopify', 'gov', 'nic']);
+// "acme.co.in" -> "acme", "careers.acme.com" -> "acme"
+const domainStem = (d) => {
+  const parts = String(d || '').toLowerCase().split('.').filter(Boolean);
+  if (parts.length < 2) return parts[0] || '';
+  const tail2 = parts.slice(-2).join('.');
+  const twoPartTld = /^(co|com|org|net|gov|ac)\.[a-z]{2}$/.test(tail2);
+  return parts[parts.length - (twoPartTld ? 3 : 2)] || '';
+};
+
+/**
+ * Which contacts a clipped page is about, best first.
+ * clip: { url, title, text, profile?: { name, headline, company } }
+ * Returns [{ contact, reason, strength }] (strength 3 = same LinkedIn profile, 2 = same company website, 1 = company named on the page).
+ */
+export function matchClip(clip, contacts) {
+  const out = new Map();
+  const add = (c, reason, strength) => { const prev = out.get(c.id); if (!prev || prev.strength < strength) out.set(c.id, { contact: c, reason, strength }); };
+  const slug = linkedinSlug(clip?.url);
+  const domain = siteDomain(clip?.url);
+  const stem = domainStem(domain);
+  const pageText = `${clean(clip?.title)} ${clean(clip?.profile?.headline)} ${clean(clip?.profile?.company)}`.toLowerCase();
+  const pageNorm = ` ${normaliseCompany(pageText)} `;
+  for (const c of contacts) {
+    if (slug && linkedinSlug(c.linkedin) === slug) { add(c, 'Same LinkedIn profile', 3); continue; }
+    const ed = emailDomain(c.email);
+    if (domain && ed && !FREE_MAIL.has(ed) && (domain === ed || domain.endsWith(`.${ed}`) || (stem && stem.length >= 3 && !GENERIC_STEMS.has(stem) && domainStem(ed) === stem))) { add(c, 'Same company website', 2); continue; }
+    const key = normaliseCompany(c.company);
+    // Pages often drop the last word ("Lumen Ridge" for "Lumen Ridge Payments"); try that too when what is left is still distinctive.
+    const words = key.split(' ').filter(Boolean);
+    const keys = [key];
+    if (words.length >= 3) keys.push(words.slice(0, -1).join(' '));
+    else if (words.length === 2 && words[0].length >= 6) keys.push(words[0]);
+    if (key && key.length >= 3 && keys.some((k) => pageNorm.includes(` ${k} `))) add(c, 'Company named on the page', 1);
+  }
+  return [...out.values()].sort((a, b) => b.strength - a.strength || fullName(a.contact).localeCompare(fullName(b.contact)));
+}
+
+/** From a LinkedIn profile's name and headline, a new contact's fields. "VP Talent at Acme" -> title + company. */
+export function contactFromProfile(clip) {
+  const name = clean(clip?.profile?.name) || clean(clip?.title).split(/[|–-]/)[0];
+  const parts = clean(name).split(/\s+/).filter(Boolean);
+  const headline = clean(clip?.profile?.headline);
+  let title = headline;
+  let company = clean(clip?.profile?.company);
+  const at = headline.match(/^(.*?)\s+(?:at|@)\s+(.+)$/i);
+  if (at) { title = clean(at[1]); if (!company) company = clean(at[2].split(/[|,·]/)[0]); }
+  return {
+    firstName: parts[0] || '',
+    lastName: parts.slice(1).join(' '),
+    title: title.slice(0, 120),
+    company: company.slice(0, 120),
+    linkedin: linkedinSlug(clip?.url) ? clean(clip.url).split('?')[0] : '',
+  };
+}
+
+/** Keep a clipped page on the contact (newest first, capped), and log it. */
+export function applyClip(contact, clip, now = new Date()) {
+  const at = iso(now);
+  const entry = {
+    id: `${Date.parse(at)}-${Math.random().toString(36).slice(2, 7)}`,
+    url: clean(clip?.url).slice(0, 1000),
+    title: clean(clip?.title).slice(0, 300),
+    text: String(clip?.text || '').slice(0, CLIP_TEXT_LIMIT),
+    kind: ['linkedin-profile', 'linkedin-post', 'web'].includes(clip?.kind) ? clip.kind : 'web',
+    at,
+    used: false,
+  };
+  const clips = [entry, ...(contact.clips || []).filter((c) => c.url !== entry.url)].slice(0, CLIPS_PER_CONTACT);
+  return ok({ ...contact, clips }, [{ contactId: contact.id, type: 'clipped', url: entry.url, title: entry.title, at }]);
+}
+
+/** Mark a clip as turned into research, or remove it. */
+export function applyClipDone(contact, clipId, remove = false) {
+  const clips = (contact.clips || [])
+    .filter((c) => !(remove && c.id === clipId))
+    .map((c) => (c.id === clipId ? { ...c, used: true } : c));
+  return ok({ ...contact, clips }, []);
+}
+
+/** The text sent to the AI for a clipped page, with its source so facts can cite it. */
+export function clipForResearch(clip) {
+  return `Source URL: ${clean(clip?.url)}\nPage title: ${clean(clip?.title)}\n\n${String(clip?.text || '')}`;
+}

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Outreach Copilot Clipper",
+  "short_name": "OC Clipper",
+  "version": "0.1.0",
+  "description": "Clip the page you're viewing (LinkedIn profile or post, company site, careers page, news) into Outreach Copilot as research, or add the person as a contact.",
+  "action": {
+    "default_title": "Clip to Outreach Copilot",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "permissions": ["activeTab", "scripting", "storage"]
+}

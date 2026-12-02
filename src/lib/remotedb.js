@@ -11,13 +11,19 @@ const ls = {
   set: (k, v) => { try { if (v === null || v === undefined || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 
+let serverInfo = null;
+/** What the server allows (e.g. the Google Client ID for the sign-in button). */
+export const info = () => serverInfo || {};
+
 /** Is this page served by the Outreach Copilot server? */
 export async function detect() {
   try {
     const res = await fetch('/api/health', { headers: { Accept: 'application/json' } });
     if (!res.ok) return false;
     const j = await res.json();
-    return j?.app === 'outreach-copilot';
+    if (j?.app !== 'outreach-copilot') return false;
+    serverInfo = j;
+    return true;
   } catch {
     return false;
   }
@@ -43,6 +49,7 @@ async function authCall(path, body) {
 }
 export const login = (email, password) => authCall('/api/auth/login', { email, password });
 export const register = (email, password, name) => authCall('/api/auth/register', { email, password, name });
+export const googleLogin = (credential) => authCall('/api/auth/google', { credential });
 export function logout() {
   ls.set(TOKEN, null);
   ls.set(USER, null);
@@ -98,3 +105,6 @@ export async function exportBackup() {
 }
 export const restoreBackup = (data) => req('POST', '/restore', { backup: data });
 export const deleteAll = () => req('DELETE', '/all');
+
+/** A long-lived key for the browser extension (180 days). */
+export const extensionKey = async () => req('POST', '/auth/extension-key');

@@ -26,6 +26,7 @@ function describe(a) {
     case 'reopened': return 'Put back in the queue';
     case 'account_paused': return 'Paused: someone at the same company replied';
     case 'account_resumed': return 'Company resumed: back in the queue';
+    case 'clipped': return `Page clipped with the extension: ${a.title || a.url}`;
     case 'ai_research': return `AI research (${a.mode === 'paste' ? 'pasted text' : 'web search'}): ${a.facts} fact${a.facts === 1 ? '' : 's'} found`;
     default: return a.type;
   }

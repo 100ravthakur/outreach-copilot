@@ -244,3 +244,17 @@ export async function checkOutlookReplies() {
   await db.saveSettings({ ...(await db.getSettings()), lastReplyCheckAt: started });
   return { ok: true, ...found, checked: messages.length };
 }
+
+/* ---------- pages clipped with the browser extension ---------- */
+
+/** Turn a clipped page into research facts (same AI step as pasting text), then mark it done. */
+export async function researchClip(contactId, clipId) {
+  const contact = await db.getContact(contactId);
+  const clip = (contact?.clips || []).find((c) => c.id === clipId);
+  if (!clip) return { ok: false, reason: 'That clipped page is gone.' };
+  const r = await researchPaste(contactId, L.clipForResearch(clip));
+  if (r.ok) await run(contactId, (c) => L.applyClipDone(c, clipId));
+  return r;
+}
+
+export const removeClip = (contactId, clipId) => run(contactId, (c) => L.applyClipDone(c, clipId, true));

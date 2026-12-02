@@ -1,5 +1,5 @@
 # Render blueprint.
-# outreach-copilot-app: the app + API + MongoDB accounts (use this one).
+# outreach-copilot-app: the app + API + PostgreSQL accounts (use this one).
 # outreach-copilot: the original browser-only static site (data stays in each browser).
 services:
   - type: web
@@ -12,11 +12,13 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
-      - key: MONGODB_URI
+      - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: ALLOWED_EMAILS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
         sync: false
 
   - type: web

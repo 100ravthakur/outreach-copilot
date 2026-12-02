@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Outreach Copilot Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <span class="logo" aria-hidden="true"></span>
+      <strong>Outreach Copilot</strong>
+      <button type="button" id="open-settings" class="link" hidden>Settings</button>
+    </header>
+
+    <!-- One-time setup: server address + extension key from the app's Settings -->
+    <section id="setup" hidden>
+      <h1>Connect to your account</h1>
+      <p class="muted">In the Outreach Copilot app, open <b>Settings → Browser extension</b>, click <b>Create key</b>, then paste both values here.</p>
+      <label>Server address<input id="server" type="url" placeholder="https://outreach-copilot-app.onrender.com" autocomplete="off" /></label>
+      <label>Extension key<input id="key" type="password" placeholder="Paste the key" autocomplete="off" /></label>
+      <p id="setup-msg" class="msg" role="status"></p>
+      <div class="row">
+        <button type="button" id="save" class="primary">Connect</button>
+        <button type="button" id="cancel-setup" hidden>Cancel</button>
+      </div>
+    </section>
+
+    <!-- Clip the current page -->
+    <section id="clip" hidden>
+      <p id="who" class="muted small"></p>
+      <div class="page">
+        <span id="kind" class="pill"></span>
+        <strong id="page-title"></strong>
+        <span id="page-meta" class="muted small"></span>
+      </div>
+      <p id="msg" class="msg" role="status"></p>
+
+      <div id="matches-box" hidden>
+        <h2>Add this page to</h2>
+        <ul id="matches"></ul>
+      </div>
+
+      <div id="new-box" hidden>
+        <h2>Add as a new contact</h2>
+        <div class="grid">
+          <label>First name<input id="n-first" type="text" /></label>
+          <label>Last name<input id="n-last" type="text" /></label>
+          <label class="wide">Job title<input id="n-title" type="text" /></label>
+          <label class="wide">Company<input id="n-company" type="text" /></label>
+          <label class="wide">Email (optional)<input id="n-email" type="email" /></label>
+        </div>
+        <button type="button" id="add-new" class="primary wide-btn">Add contact and clip this page</button>
+      </div>
+
+      <div id="search-box" hidden>
+        <h2 id="search-title">Or pick a contact</h2>
+        <input id="search" type="search" placeholder="Search name or company" autocomplete="off" />
+        <ul id="results"></ul>
+      </div>
+    </section>
+
+    <section id="done" hidden>
+      <h1 id="done-title">Clipped</h1>
+      <p id="done-text" class="muted"></p>
+      <p class="muted small">Open the contact in the app and click <b>Pull out the facts</b> to turn it into research and an email.</p>
+      <div class="row"><button type="button" id="open-app" class="primary">Open the app</button></div>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

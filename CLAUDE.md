@@ -12,9 +12,9 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 ## Commands
 
 - `npm run dev` : dev server on http://localhost:5183
-- `npm run test:server` : server tests against an in-memory MongoDB (`tests/server.test.mjs`).
+- `npm run test:server` : server tests on PGlite, run twice (direct, and through `pg` over a socket) (`tests/server.test.mjs`, `tests/server-pool.test.mjs`).
 - `npm run dev:server` : the real server on :8080 with a throwaway database; `npm run dev -- --mode api` proxies /api to it.
-- `npm start` : production server (needs MONGODB_URI and JWT_SECRET).
+- `npm start` : production server (needs DATABASE_URL and JWT_SECRET).
 - `npm test` : `node tests/logic.test.mjs` (Node assert, no framework). Run after every change to `logic.js` or `ai.js`.
 - `npm run build` : production build into `dist/`
 
@@ -22,7 +22,8 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 
 - `src/lib/logic.js` : ALL business rules as pure functions (no React, no storage, no network). Scoring, dedupe, import, send rules, schedules, Today queues, Outlook link, dashboard stats, CSV export, example contacts.
 - `src/lib/db.js` : the ONLY storage entry point. `initStorage()` picks `remotedb.js` (the server, when `/api/health` answers) or `localdb.js` (IndexedDB via Dexie). Both expose the same functions. The AI key always stays in the browser (`oc-ai-key` in localStorage on the server path).
-- `server/` : Express 5 + Mongoose. `app.js` = API (JWT sign-in, invite list via ALLOWED_EMAILS, per-user data that keeps numeric ids) and serves `dist/`; `models.js` = collections; `index.js` = production start (MONGODB_URI, JWT_SECRET); `dev.js` = local run on an in-memory MongoDB. The server imports `src/lib/logic.js` for shared rules.
+- `server/` : Express 5 + PostgreSQL. `app.js` = API (JWT sign-in, Sign in with Google, invite list via ALLOWED_EMAILS) and serves `dist/`; `store.js` = the ONLY SQL (tables: users, settings, contacts, activities, drafts, counters; records are JSONB keyed by owner + the app's numeric id; `fromPool` for node-postgres, `fromPGlite` for tests/dev); `index.js` = production start (DATABASE_URL, JWT_SECRET, GOOGLE_CLIENT_ID); `dev.js` = local run on in-process PGlite. The server imports `src/lib/logic.js` for shared rules.
+- `extension/` : Chrome MV3 clipper (activeTab, scripting, storage). `popup.js` captures the current tab (`capturePage`) and calls `/api/clips/match|attach|new-contact` with an extension key from `/api/auth/extension-key` (180-day JWT). The server allows CORS only for `chrome-extension://` origins. Rules: `matchClip`, `contactFromProfile`, `applyClip`, `clipForResearch` in logic.js; AI extraction stays in the web app (`researchClip`). Local preview: `/extension-preview/popup.html` on `npm run dev:server`.
 - `src/lib/outlook.js` : the ONLY file that talks to Microsoft Graph (MSAL pop-up sign-in, send as the user, reply in thread via createReply, read inbox). `public/redirect.html` is the pop-up return page.
 - `src/lib/ai.js` : the ONLY file that calls an AI provider. Providers (templates, Gemini, Groq, Anthropic), prompts, JSON parsing, friendly errors, templates.
 - `src/actions.js` : glue. Re-reads the contact from storage, runs a `logic.js` rule, commits contact + activities.
@@ -67,7 +68,7 @@ AI rules: never invent facts about the prospect; use only the contact's research
 
 ## Roadmap
 
-1. Done: Express + MongoDB accounts (`server/`). Next: scheduled jobs on the server (overnight research, sending and reply checks while the app is closed) and AI keys held server-side.
+1. Done: Express + PostgreSQL accounts (`server/`). Next: scheduled jobs on the server (overnight research, sending and reply checks while the app is closed) and AI keys held server-side.
 2. Microsoft Graph (`Mail.Send`, `Mail.ReadWrite`; needs IT admin consent): real Outlook drafts, automatic reply and bounce detection.
 3. Claude API through a small server, so no key sits in the browser.
 4. Research automation: done in the browser (web search + paste). Next: a server for scheduled research and higher limits.

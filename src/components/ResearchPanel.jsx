@@ -45,6 +45,10 @@ export default function ResearchPanel({ contact, store, onUseForEmail }) {
   };
 
   const searchWeb = () => go('web', () => actions.researchWeb(contact.id));
+  const clips = contact.clips || [];
+  const fromClip = (clip) => go(`clip-${clip.id}`, () => actions.researchClip(contact.id, clip.id));
+  const dropClip = (clip) => go(`drop-${clip.id}`, () => actions.removeClip(contact.id, clip.id));
+
   const fromPaste = async () => {
     const r = await go('paste', () => actions.researchPaste(contact.id, pasted));
     if (r?.ok) {
@@ -87,6 +91,26 @@ export default function ResearchPanel({ contact, store, onUseForEmail }) {
             </button>
             <button type="button" className="btn quiet" onClick={() => { setPasteOpen(false); setPasted(''); }}>Cancel</button>
           </div>
+        </div>
+      )}
+
+      {clips.length > 0 && (
+        <div className="clips">
+          <p className="field-label">Pages clipped with the browser extension</p>
+          <ul>
+            {clips.map((clip) => (
+              <li key={clip.id} className={clip.used ? 'used' : ''}>
+                <div className="clip-what">
+                  <a href={clip.url} target="_blank" rel="noopener noreferrer">{clip.title || L.sourceDomain(clip.url)}</a>
+                  <span className="muted">{L.sourceDomain(clip.url)} · {fmtDateTime(clip.at)}{clip.used ? ' · facts pulled out' : ''}</span>
+                </div>
+                <div className="actions tight">
+                  {hasAi && <button type="button" className={`btn small ${clip.used ? '' : 'primary'}`} disabled={!!busy} onClick={() => fromClip(clip)}>{busy === `clip-${clip.id}` ? 'Reading…' : clip.used ? 'Read again' : 'Pull out the facts'}</button>}
+                  <button type="button" className="btn small quiet" disabled={!!busy} onClick={() => dropClip(clip)}>Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

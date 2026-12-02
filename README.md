@@ -17,6 +17,7 @@ It is **not** a bulk mailer. It never sends anything. It drafts each email for y
 - **Target companies**: best-fit and good-fit industries in Settings drive the score (seniority 25, function 20, industry 20, buying signal 25, contact quality 10).
 - **Send from Outlook in bulk** (optional): connect a Microsoft 365 account in Settings, approve drafts in the compact review list, then Send approved. Emails go out from your Outlook in Aptos 11 with CC on first emails, follow-ups reply inside the same thread, and replies, bounces and out-of-office messages are picked up automatically while the app is open. Needs a one-time app registration in Microsoft Entra (Client ID + tenant; SPA redirect URI `<your address>/redirect.html`; delegated Mail.Send, Mail.ReadWrite, User.Read).
 - **Company by company**: first emails finish every contact at one company before starting the next.
+- **Browser extension** (`extension/`): clip the LinkedIn profile, post, company site or news page you are viewing into the matching contact, or add the person as a new contact; then "Pull out the facts" in the app. Needs the server. Install steps in `extension/README.md`.
 - **Dashboard**: meetings, replies, rates, funnel, emails per day, results by industry, and which angles get replies.
 
 Everything is stored in your browser on your PC (IndexedDB). There is no server and no account.
@@ -37,18 +38,19 @@ npm run build   # creates the dist/ folder for deployment
 
 ## Accounts and server (recommended)
 
-With the server, data is saved in MongoDB under each person's account, so it works on any computer and survives clearing the browser. Without it, the same app keeps working browser-only.
+With the server, data is saved in a PostgreSQL database under each person's account, so it works on any computer and survives clearing the browser. Without it, the same app keeps working browser-only.
 
 **What runs where**
-- `server/`: Express API plus the built app in one Node service. MongoDB (Atlas) stores users, contacts, activities, drafts and settings. AI keys are never sent to the server.
+- `server/`: Express API plus the built app in one Node service. PostgreSQL (for example Neon, free) stores users, contacts, activities, drafts and settings; tables are created on first start. AI keys are never sent to the server.
 - On start the app checks `/api/health`: on the server it asks you to sign in; anywhere else it uses the browser.
 
 **Deploy on Render (free)**
-1. Create a free MongoDB Atlas cluster (M0). Database Access: add a user. Network Access: allow `0.0.0.0/0` (Render's free plan has no fixed IP). Copy the connection string.
+1. Create a free PostgreSQL database on [Neon](https://neon.tech) (or Supabase). Copy its connection string (`postgresql://...?sslmode=require`).
 2. On Render: New, Web Service, this repository. Build `npm install && npm run build`, start `npm start`, health check `/api/health`. Or New, Blueprint, which reads `render.yaml`.
-3. Environment: `MONGODB_URI` (the Atlas string), `JWT_SECRET` (a long random string), `ALLOWED_EMAILS` (comma-separated emails allowed to sign up; empty means anyone).
+3. Environment: `DATABASE_URL` (the PostgreSQL connection string), `JWT_SECRET` (a long random string), `ALLOWED_EMAILS` (comma-separated emails allowed to sign up; empty means anyone).
 4. Open the service address, create your account, and click "Move my data" if old browser data is offered. That only works in the same browser and address the data was saved in; otherwise restore a backup file in Settings.
 5. Outlook: add `<service address>/redirect.html` as an SPA redirect URI in the Entra app registration.
+6. Sign in with Google (optional): in Google Cloud Console create an OAuth client ID of type Web application, add the service address under Authorized JavaScript origins, and set `GOOGLE_CLIENT_ID` on the server. The server checks every Google sign-in with Google and still applies `ALLOWED_EMAILS`.
 
 Render's free web services sleep when idle; the first visit after a pause can take up to a minute.
 
@@ -58,7 +60,7 @@ Render's free web services sleep when idle; the first visit after a pause can ta
 npm run build && npm run dev:server
 ```
 
-Opens on http://localhost:8080 with a throwaway in-memory database (MongoDB is downloaded once, about 600 MB). `npm run dev -- --mode api` runs the live-reloading app against it. `npm run test:server` runs the server tests.
+Opens on http://localhost:8080 with a throwaway in-process PostgreSQL (PGlite); nothing to install. `npm run dev -- --mode api` runs the live-reloading app against it. `npm run test:server` runs the server tests twice: directly on PGlite, and through `pg` (the production driver).
 
 ## Deploy for free
 
