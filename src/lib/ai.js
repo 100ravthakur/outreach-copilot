@@ -61,6 +61,7 @@ export function buildSystemPrompt(settings) {
     '- No generic agency introduction ("We are a leading recruitment firm..."). No flattery. No buzzwords.',
     '- Concise, confident, plain text. No markdown, no bullet points, no emojis, no placeholders like [Name].',
     '- Exactly one call to action: a quick 15-20 minute discovery call.',
+    '- Layout of every email body: first line is the greeting "Hi <first name>," on its own, then a blank line, then 2-4 short paragraphs of 1-3 sentences each, separated by blank lines (\\n\\n in the JSON string). Never one long block.',
     '- Do not add a signature; it is appended automatically.',
     '- Reply with a single JSON object and nothing else.',
   ].join('\n');
@@ -154,9 +155,46 @@ export function normaliseDraft(obj) {
   };
 }
 
-export function friendlyError(status, provider, detail = '') {
+/**
+ * Safety net for the email layout, whatever the model returned:
+ * a greeting line on its own, then short paragraphs separated by blank lines.
+ */
+export function formatEmailBody(body, contact = {}) {
+  let text = String(body ?? '').replace(/\r\n/g, '\n').trim();
+  if (!text) return '';
+  const first = (contact.firstName || '').trim() || 'there';
+  // "Hi Meera," (ends at punctuation or the line), or failing that "Hi Meera" followed by the sentence.
+  const greet = text.match(/^(?:hi|hello|dear|hey)\b[^\n,.!?:]{0,40}?(?:[,:!]|(?=\n)|$)/i)
+    || text.match(/^(?:hi|hello|dear|hey)[ \t]+[^\s,.!?:]+/i);
+  let greeting = `Hi ${first},`;
+  if (greet) {
+    greeting = greet[0].trim().replace(/[:!]$/, ',');
+    if (!greeting.endsWith(',')) greeting += ',';
+    text = text.slice(greet[0].length).trim();
+    if (!text) return greeting;
+  }
+  if (!/\n\s*\n/.test(text)) {
+    // Single line breaks become paragraph breaks; one solid block is split every two sentences.
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1) text = lines.join('\n\n');
+    else {
+      const sentences = text.match(/[^.!?]+[.!?]+(?:["')\]]+)?(?=\s|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) || [text];
+      if (sentences.length > 3) {
+        const paras = [];
+        for (let i = 0; i < sentences.length; i += 2) paras.push(sentences.slice(i, i + 2).join(' '));
+        text = paras.join('\n\n');
+      }
+    }
+  }
+  return `${greeting}\n\n${text.replace(/\n{3,}/g, '\n\n')}`.trim();
+}
+
+export function friendlyError(status, provider, detail = '', opts = {}) {
   const name = PROVIDERS[provider]?.label?.split(' (')[0] || 'The AI provider';
   if (status === 401 || status === 403) return `${name} rejected the API key. Check the key in Settings.`;
+  if (status === 429 && opts.webSearch && provider === 'gemini') {
+    return 'Google Gemini refused the web search. Web search is not included on a free Gemini key, so on a free key waiting will not help: use "Paste from LinkedIn or a website" instead, turn on billing for the key in Google AI Studio, or switch to OpenAI or Claude in Settings. On a paid key this is a rate limit; try again in a minute.';
+  }
   if (status === 429) return `${name} rate limit reached. Wait a minute and try again, or switch to the built-in templates.`;
   if (status === 404) return `${name} does not know that model name. Check the model in Settings.`;
   if (status === 400 && /api.?key/i.test(detail)) return `${name} rejected the API key. Check the key in Settings.`;
@@ -166,7 +204,7 @@ export function friendlyError(status, provider, detail = '') {
 
 /* ---------- providers ---------- */
 
-async function postJson(url, headers, body, provider) {
+async function postJson(url, headers, body, provider, opts = {}) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
@@ -176,7 +214,7 @@ async function postJson(url, headers, body, provider) {
   if (!res.ok) {
     let detail = '';
     try { const j = await res.json(); detail = j?.error?.message || JSON.stringify(j).slice(0, 200); } catch { /* ignore */ }
-    const err = new Error(friendlyError(res.status, provider, detail));
+    const err = new Error(friendlyError(res.status, provider, detail, opts));
     err.status = res.status;
     throw err;
   }
@@ -228,7 +266,7 @@ async function callProviderRich(settings, system, user, opts = {}) {
       generationConfig: web ? { temperature: 0.3 } : { responseMimeType: 'application/json', temperature: 0.7 },
     };
     if (web) body.tools = [{ googleSearch: {} }];
-    const d = await postJson(url, { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, provider);
+    const d = await postJson(url, { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, provider, { webSearch: web });
     const cand = d.candidates?.[0] || {};
     const text = (cand.content?.parts || []).map((p) => p.text || '').join('');
     const gm = cand.groundingMetadata || {};
@@ -432,6 +470,7 @@ export async function generateDraft({ contact, kind, step = 1, thread = [], sett
     const text = await callProvider(settings, buildSystemPrompt(settings), buildUserPrompt({ contact, kind, step, thread, style }));
     draft = normaliseDraft(parseAiJson(text));
     if (!draft.body) throw new Error('The AI answer had no email body. Please try again.');
+    draft.body = formatEmailBody(draft.body, contact);
     if (!(contact.notes || '').trim()) draft.lowEvidence = true;
   }
   // Follow-ups and replies always stay in the original thread.

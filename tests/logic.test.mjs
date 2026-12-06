@@ -227,6 +227,28 @@ test('friendly errors for 401 / 403 / 429 / 404', () => {
   assert.match(AI.friendlyError(429, 'gemini'), /rate limit/i);
   assert.match(AI.friendlyError(404, 'anthropic'), /model/);
   assert.match(AI.friendlyError(400, 'gemini', 'API key not valid'), /API key/);
+  // A free Gemini key cannot search the web: say so instead of "wait a minute".
+  const web = AI.friendlyError(429, 'gemini', '', { webSearch: true });
+  assert.match(web, /not included on a free Gemini key/);
+  assert.match(web, /Paste from LinkedIn/);
+  assert.match(AI.friendlyError(429, 'openai', '', { webSearch: true }), /rate limit/i);
+});
+test('AI email layout: greeting on its own line, short paragraphs', () => {
+  const c = { firstName: 'Meera' };
+  const block = 'As a CHRO, scaling teams is a focus. Your SME lending expansion and 14 open roles point to a hiring push. Sourcing for risk roles stretches teams thin. TalentiFi-X handles precise hiring for mid-senior roles. Would a 15-20 minute call this week help?';
+  const out = AI.formatEmailBody(block, c);
+  assert.ok(out.startsWith('Hi Meera,\n\nAs a CHRO'));
+  assert.equal(out.split('\n\n').length, 4); // greeting + 3 paragraphs
+  assert.ok(out.endsWith('Would a 15-20 minute call this week help?'));
+  assert.equal(out.replace(/^Hi Meera,\n\n/, '').replace(/\n\n/g, ' '), block); // no words lost
+  // An existing greeting is kept, not doubled, and moved to its own line.
+  assert.equal(AI.formatEmailBody('Hi Meera, I saw the news. Shall we talk?', c), 'Hi Meera,\n\nI saw the news. Shall we talk?');
+  assert.equal(AI.formatEmailBody('Hello Meera\nOne line.\nTwo line.', c), 'Hello Meera,\n\nOne line.\n\nTwo line.');
+  // A well-formed body is left alone; a body starting with "Hiring" is not mistaken for a greeting.
+  const good = 'Hi Meera,\n\nFirst paragraph.\n\nSecond paragraph.';
+  assert.equal(AI.formatEmailBody(good, c), good);
+  assert.ok(AI.formatEmailBody('Hiring is hard.', {}).startsWith('Hi there,\n\nHiring is hard.'));
+  assert.equal(AI.formatEmailBody('', c), '');
 });
 test('provider defaults and pacing', () => {
   assert.equal(AI.providerOf({}), 'templates');
@@ -650,7 +672,7 @@ test('Claude refusal and rate limits give friendly errors', async () => {
   await withFetch(() => json({ stop_reason: 'refusal', content: [] }), () =>
     assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'anthropic', aiKey: 'k' } }), /declined/));
   await withFetch(() => json({ error: { message: 'slow down' } }, 429), () =>
-    assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'gemini', aiKey: 'k' } }), /rate limit/i));
+    assert.rejects(AI.researchCompany({ contact: mk(), settings: { aiProvider: 'gemini', aiKey: 'k' } }), /not included on a free Gemini key/));
 });
 test('pasted text works with any AI provider, is capped, and never sends a search tool', () => withFetch(
   () => json({ choices: [{ message: { content: RESEARCH_TEXT } }] }),
