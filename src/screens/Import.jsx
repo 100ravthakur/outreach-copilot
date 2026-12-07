@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Papa from 'papaparse';
 import * as L from '../lib/logic.js';
 import * as actions from '../actions.js';
-import { Field } from '../components/ui.jsx';
+import { Field, Icon } from '../components/ui.jsx';
 
 const EMPTY = { firstName: '', lastName: '', title: '', company: '', email: '', phone: '', linkedin: '', industry: '', city: '', notes: '', campaign: '' };
 
@@ -104,7 +104,7 @@ export default function ImportScreen({ store }) {
       {error && <p className="notice bad" role="alert">{error}</p>}
 
       <section className="card">
-        <h2>Upload a CSV or Excel file</h2>
+        <h2><Icon name="upload" />Upload a CSV or Excel file</h2>
         <div className="actions">
           <label className="btn primary filebtn">
             Choose file
@@ -151,7 +151,7 @@ export default function ImportScreen({ store }) {
       </section>
 
       <section className="card">
-        <h2>Add one contact</h2>
+        <h2><Icon name="plus" />Add one contact</h2>
         <form onSubmit={addOne}>
           <div className="grid3">
             {[['firstName', 'First name'], ['lastName', 'Last name'], ['title', 'Job title'], ['company', 'Company'], ['email', 'Email'], ['phone', 'Phone'], ['linkedin', 'LinkedIn URL'], ['industry', 'Industry'], ['city', 'City'], ['campaign', 'Campaign']].map(([k, label]) => (

@@ -4,7 +4,8 @@ import * as db from '../lib/db.js';
 import * as ai from '../lib/ai.js';
 import * as actions from '../actions.js';
 import * as outlook from '../lib/outlook.js';
-import { ConfirmButton, Field } from '../components/ui.jsx';
+import * as gmail from '../lib/gmail.js';
+import { ConfirmButton, Field, Icon } from '../components/ui.jsx';
 
 export default function Settings({ store }) {
   const { reload, contacts } = store;
@@ -52,6 +53,7 @@ export default function Settings({ store }) {
       await flush();
       const a = await outlook.connect(latest.current);
       setAccount(a);
+      set({ sendVia: 'outlook' });
       setOlMsg({ ok: true, text: `Connected as ${a.username}.` });
     } catch (e) {
       setOlMsg({ ok: false, text: e?.message || 'Could not connect.' });
@@ -61,6 +63,33 @@ export default function Settings({ store }) {
     try { await outlook.disconnect(latest.current); } catch { /* already signed out */ }
     setAccount(null);
     setOlMsg({ ok: true, text: 'Disconnected from Outlook on this browser.' });
+  };
+
+  const via = L.sendVia(form);
+  const [gAccount, setGAccount] = useState(null);
+  const [gMsg, setGMsg] = useState(null);
+  const [gBusy, setGBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    gmail.currentAccount(form).then((a) => { if (live) setGAccount(a); }).catch(() => { if (live) setGAccount(null); });
+    return () => { live = false; };
+  }, [form.gmailClientId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const connectGmail = async () => {
+    setGBusy(true); setGMsg(null);
+    try {
+      // Ask Google first, while this is still a button click (pop-ups are allowed), then save.
+      const a = await gmail.connect(latest.current);
+      setGAccount(a);
+      set({ sendVia: 'gmail', mailClient: 'gmail' });
+      setGMsg({ ok: true, text: `Connected as ${a.username}. Approved emails will now be sent from this Gmail account.` });
+    } catch (e) {
+      setGMsg({ ok: false, text: e?.message || 'Could not connect.' });
+    } finally { setGBusy(false); }
+  };
+  const disconnectGmail = async () => {
+    try { await gmail.disconnect(latest.current); } catch { /* already signed out */ }
+    setGAccount(null);
+    setGMsg({ ok: true, text: 'Disconnected from Gmail on this browser.' });
   };
 
   const [extKey, setExtKey] = useState(null);
@@ -127,7 +156,7 @@ export default function Settings({ store }) {
       </header>
 
       <section className="card">
-        <h2>Appearance</h2>
+        <h2><Icon name="palette" />Appearance</h2>
         <div className="chips" role="radiogroup" aria-label="Theme">
           {[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my computer']].map(([v, label]) => (
             <button key={v} type="button" role="radio" aria-checked={(form.theme || 'light') === v} className={`chip${(form.theme || 'light') === v ? ' on' : ''}`} onClick={() => set({ theme: v })}>{label}</button>
@@ -136,7 +165,7 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>About you</h2>
+        <h2><Icon name="user" />About you</h2>
         <div className="grid3">
           <Field label="Your name"><input type="text" value={form.senderName} onChange={(e) => set({ senderName: e.target.value })} autoComplete="name" /></Field>
           <Field label="Your title"><input type="text" value={form.senderTitle} onChange={(e) => set({ senderTitle: e.target.value })} /></Field>
@@ -152,7 +181,7 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>Sending</h2>
+        <h2><Icon name="calendar" />Sending</h2>
         <div className="grid3">
           <Field label="Follow-up gaps (days)" hint={gaps.length ? `${gaps.length} follow-up${gaps.length === 1 ? '' : 's'}: ${gaps.map((g, i) => `#${i + 1} after ${g} days`).join(', ')}.` : 'No follow-ups will be scheduled.'}>
             <input type="text" value={form.followUpGaps} onChange={(e) => set({ followUpGaps: e.target.value })} placeholder="3, 5, 7" />
@@ -160,7 +189,7 @@ export default function Settings({ store }) {
           <Field label="Daily send cap" hint="First emails plus follow-ups per day.">
             <input type="number" min="0" max="500" value={form.dailyCap} onChange={(e) => set({ dailyCap: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0) })} />
           </Field>
-          <Field label="Mail app" hint={'Where "Open in Outlook" takes you.'}>
+          <Field label="Mail app" hint={'Where the "Open in…" button on each email takes you.'}>
             <select value={form.mailClient} onChange={(e) => set({ mailClient: e.target.value })}>
               {Object.entries(L.MAIL_CLIENTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
@@ -177,7 +206,7 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>Target companies</h2>
+        <h2><Icon name="target" />Target companies</h2>
         <p className="muted">Used for the score: contacts in best-fit industries score 20 points, good-fit 14, others 4. Comma separated; matched against industry and company name.</p>
         <div className="grid2">
           <Field label="Best-fit industries">
@@ -190,7 +219,56 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>Outlook sending</h2>
+        <h2><Icon name="send" />Send in bulk from</h2>
+        <p className="muted">Which mailbox "Send approved" uses on Today, and where replies are looked for.</p>
+        <div className="chips" role="radiogroup" aria-label="Send in bulk from">
+          {[['outlook', 'Outlook (Microsoft 365)'], ['gmail', 'Gmail']].map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={via === v} className={`chip${via === v ? ' on' : ''}`} onClick={() => set({ sendVia: v })}>{label}</button>
+          ))}
+        </div>
+        <div className="grid3">
+          <Field label="Email font">
+            <input type="text" value={form.emailFont ?? 'Aptos'} onChange={(e) => set({ emailFont: e.target.value })} />
+          </Field>
+          <Field label="Font size (pt)">
+            <input type="number" min="8" max="20" value={form.emailFontSize ?? 11} onChange={(e) => set({ emailFontSize: Number(e.target.value) || 11 })} />
+          </Field>
+          <Field label="Seconds between sends" hint="Spaces out bulk sends so the mailbox does not throttle them.">
+            <input type="number" min="1" max="60" value={form.sendPaceSeconds ?? 3} onChange={(e) => set({ sendPaceSeconds: Math.max(1, Number(e.target.value) || 3) })} />
+          </Field>
+          <Field label="Check for replies every (minutes)" hint="While the app is open. 0 turns it off.">
+            <input type="number" min="0" max="120" value={form.checkRepliesMinutes ?? 10} onChange={(e) => set({ checkRepliesMinutes: Math.max(0, Number(e.target.value) || 0) })} />
+          </Field>
+        </div>
+        <label className="checkrow">
+          <input type="checkbox" checked={form.orderByAccount !== false} onChange={(e) => set({ orderByAccount: e.target.checked })} />
+          <span>First emails go company by company: finish everyone at one company before starting the next</span>
+        </label>
+      </section>
+
+      <section className="card">
+        <h2><Icon name="mail" />Gmail sending {via === 'gmail' && <span className="pill good">In use</span>}</h2>
+        <p className="muted">Send approved emails straight from your Gmail account, keep follow-ups in the same thread, and find replies and bounces automatically. Google asks for permission to send email and to view email.</p>
+        <Field label="Google Client ID" hint={gmail.clientIdOf({ gmailClientId: '' }) ? 'Leave empty to use the same one as Sign in with Google.' : 'OAuth client ID (type Web application) from Google Cloud Console.'}>
+          <input type="text" value={form.gmailClientId || ''} onChange={(e) => set({ gmailClientId: e.target.value.trim() })} placeholder={gmail.clientIdOf({ gmailClientId: '' }) || '0000000000-xxxxxxxx.apps.googleusercontent.com'} spellCheck="false" />
+        </Field>
+        <p className="muted">In that Google Cloud project: turn on the <strong>Gmail API</strong>, add <code>{window.location.origin}</code> under Authorized JavaScript origins, and add each Gmail address that will send as a <strong>test user</strong> on the consent screen.</p>
+        <div className="actions">
+          {gAccount ? (
+            <>
+              <span className="pill good">Connected: {gAccount.username}</span>
+              <button type="button" className="btn" onClick={disconnectGmail}>Disconnect</button>
+            </>
+          ) : (
+            <button type="button" className="btn primary" disabled={gBusy || !gmail.isConfigured(form)} onClick={connectGmail}><Icon name="plug" />{gBusy ? 'Opening Google…' : 'Connect Gmail'}</button>
+          )}
+        </div>
+        {gAccount && <p className="muted">Google keeps a browser sign-in for one hour. After that, the next "Send approved" or "Check for replies" opens a short Google pop-up to renew it.</p>}
+        {gMsg && <p className={`notice ${gMsg.ok ? 'good' : 'bad'}`} role="status">{gMsg.text}</p>}
+      </section>
+
+      <section className="card">
+        <h2><Icon name="mail" />Outlook sending {via === 'outlook' && account && <span className="pill good">In use</span>}</h2>
         <p className="muted">Send approved emails straight from your Outlook (Microsoft 365) account, and find replies automatically. Needs a one-time app registration; see the setup guide.</p>
         <div className="grid2">
           <Field label="Client ID (Application ID)" hint="From the app registration in Microsoft Entra ID.">
@@ -208,32 +286,14 @@ export default function Settings({ store }) {
               <button type="button" className="btn" onClick={disconnectOutlook}>Disconnect</button>
             </>
           ) : (
-            <button type="button" className="btn primary" disabled={olBusy || !form.outlookClientId} onClick={connectOutlook}>{olBusy ? 'Opening sign-in…' : 'Connect Outlook'}</button>
+            <button type="button" className="btn primary" disabled={olBusy || !form.outlookClientId} onClick={connectOutlook}><Icon name="plug" />{olBusy ? 'Opening sign-in…' : 'Connect Outlook'}</button>
           )}
         </div>
         {olMsg && <p className={`notice ${olMsg.ok ? 'good' : 'bad'}`} role="status">{olMsg.text}</p>}
-        <div className="grid3">
-          <Field label="Email font">
-            <input type="text" value={form.emailFont ?? 'Aptos'} onChange={(e) => set({ emailFont: e.target.value })} />
-          </Field>
-          <Field label="Font size (pt)">
-            <input type="number" min="8" max="20" value={form.emailFontSize ?? 11} onChange={(e) => set({ emailFontSize: Number(e.target.value) || 11 })} />
-          </Field>
-          <Field label="Seconds between sends" hint="Spaces out bulk sends so Outlook does not throttle them.">
-            <input type="number" min="1" max="60" value={form.sendPaceSeconds ?? 3} onChange={(e) => set({ sendPaceSeconds: Math.max(1, Number(e.target.value) || 3) })} />
-          </Field>
-          <Field label="Check for replies every (minutes)" hint="While the app is open. 0 turns it off.">
-            <input type="number" min="0" max="120" value={form.checkRepliesMinutes ?? 10} onChange={(e) => set({ checkRepliesMinutes: Math.max(0, Number(e.target.value) || 0) })} />
-          </Field>
-        </div>
-        <label className="checkrow">
-          <input type="checkbox" checked={form.orderByAccount !== false} onChange={(e) => set({ orderByAccount: e.target.checked })} />
-          <span>First emails go company by company: finish everyone at one company before starting the next</span>
-        </label>
       </section>
 
       <section className="card">
-        <h2>Company pitch</h2>
+        <h2><Icon name="pitch" />Company pitch</h2>
         <Field label="What the AI may say about your company" hint="The AI is told to make no other claims about you, and to invent nothing about the prospect.">
           <textarea rows={6} value={form.pitch} onChange={(e) => set({ pitch: e.target.value })} />
         </Field>
@@ -241,7 +301,7 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>AI drafting</h2>
+        <h2><Icon name="spark" />AI drafting</h2>
         <div className="grid3">
           <Field label="Provider">
             <select value={provider} onChange={(e) => { setTest(null); set({ aiProvider: e.target.value, aiModel: '', aiKey: '' }); }}>
@@ -275,7 +335,7 @@ export default function Settings({ store }) {
 
       {store.mode === 'server' && (
         <section className="card">
-          <h2>Browser extension</h2>
+          <h2><Icon name="puzzle" />Browser extension</h2>
           <p className="muted">The Outreach Copilot extension clips the page you are looking at (a LinkedIn profile or post, a company website, a careers page, a news article) into the matching contact, or adds the person as a new contact. Paste these two values into the extension once.</p>
           <div className="grid2">
             <Field label="Server address"><input type="text" readOnly value={window.location.origin} onFocus={(e) => e.target.select()} /></Field>
@@ -292,7 +352,7 @@ export default function Settings({ store }) {
       )}
 
       <section className="card">
-        <h2>Backup</h2>
+        <h2><Icon name="download" />Backup</h2>
         <p className="muted">{store.mode === 'server' ? `Your data is saved in your account on the server (${db.account.currentUser()?.email || ''}). A backup file is still a good idea once a week.` : 'Your data lives only in this browser on this PC. Download a backup every week, and before clearing browser data.'}</p>
         <div className="actions">
           <button type="button" className="btn" onClick={downloadBackup}>Download backup</button>
@@ -311,7 +371,7 @@ export default function Settings({ store }) {
       </section>
 
       <section className="card">
-        <h2>Delete everything</h2>
+        <h2><Icon name="trash" />Delete everything</h2>
         <p className="muted">{store.mode === 'server' ? 'Removes all contacts, history, drafts and settings from your account. This cannot be undone.' : 'Removes all contacts, history, drafts and settings from this browser. This cannot be undone.'}</p>
         <ConfirmButton label="Delete all data" question="Delete all contacts, history and settings?" confirmLabel="Yes, delete everything" onConfirm={wipe} />
       </section>

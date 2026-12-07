@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as db from './lib/db.js';
 import * as L from './lib/logic.js';
-import * as outlook from './lib/outlook.js';
+import * as gmail from './lib/gmail.js';
+import { Icon, useNow } from './components/ui.jsx';
 import * as actions from './actions.js';
 import Today from './screens/Today.jsx';
 import Contacts from './screens/Contacts.jsx';
@@ -44,6 +45,7 @@ function initials(name) {
 
 function TopBar({ route, settings, mode }) {
   const [q, setQ] = useState('');
+  const now = useNow();
   const label = ROUTES.find(([k]) => k === route)?.[1] || '';
   const search = (e) => {
     e.preventDefault();
@@ -54,6 +56,11 @@ function TopBar({ route, settings, mode }) {
   return (
     <header className="topbar" key={route}>
       <span className="topbar-title">{label}</span>
+      <time className="topbar-clock" dateTime={now.toISOString()} title="Today's date and time on this computer">
+        <Icon name="clock" />
+        <span>{now.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+        <strong>{now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</strong>
+      </time>
       <form className="topbar-search" role="search" onSubmit={search}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input type="search" aria-label="Search contacts" placeholder="Search contacts, companies, notes…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -91,6 +98,7 @@ export default function App() {
   const start = useCallback(async () => {
     const m = await db.initStorage();
     setMode(m);
+    if (m === 'server') gmail.setFallbackClientId(db.account.info().googleClientId);
     if (m === 'server' && !db.account.currentUser()) { setNeedSignIn(true); return; }
     setNeedSignIn(false);
     await reload();
@@ -122,8 +130,9 @@ export default function App() {
     try { localStorage.setItem('oc-theme', theme); } catch { /* private mode: fine */ }
   }, [theme]);
 
-  // While the app is open and Outlook is connected, look for replies every few minutes.
-  const clientId = data?.settings?.outlookClientId;
+  // While the app is open and a mailbox is connected, look for replies every few minutes.
+  const via = L.sendVia(data?.settings);
+  const clientId = via === 'gmail' ? 'gmail' : data?.settings?.outlookClientId;
   const minutes = Number(data?.settings?.checkRepliesMinutes) || 0;
   useEffect(() => {
     if (!clientId || minutes <= 0) return undefined;
@@ -133,7 +142,9 @@ export default function App() {
       busy = true;
       try {
         const s = await db.getSettings();
-        if (await outlook.currentAccount(s)) { const r = await actions.checkOutlookReplies(); if (r.replies || r.bounces) reload(); }
+        // Gmail's sign-in lasts an hour; when it has run out, wait for the user to press a button rather than open a pop-up.
+        if (L.sendVia(s) === 'gmail' && !gmail.hasLiveToken(s)) return;
+        if (await actions.mailboxFor(s).currentAccount(s)) { const r = await actions.checkMailboxReplies(); if (r.replies || r.bounces) reload(); }
       } catch { /* shown when checking by hand */ } finally { busy = false; }
     };
     const t = setInterval(tick, minutes * 60000);

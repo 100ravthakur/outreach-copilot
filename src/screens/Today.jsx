@@ -3,16 +3,15 @@ import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as ai from '../lib/ai.js';
 import * as actions from '../actions.js';
-import * as outlook from '../lib/outlook.js';
 import EmailCard from '../components/EmailCard.jsx';
 import LinkedInCard from '../components/LinkedInCard.jsx';
-import { OUTCOMES, StatusPill, useFlash, ConfirmButton } from '../components/ui.jsx';
+import { OUTCOMES, StatusPill, useFlash, ConfirmButton, Icon, fmtDateTime } from '../components/ui.jsx';
 
 const TABS = [
-  ['first', 'First emails', 'first'],
-  ['followups', 'Follow-ups due', 'followup'],
-  ['linkedin', 'LinkedIn', 'linkedin'],
-  ['replies', 'Replies', 'reply'],
+  ['first', 'First emails', 'first', 'mail'],
+  ['followups', 'Follow-ups due', 'followup', 'refresh'],
+  ['linkedin', 'LinkedIn', 'linkedin', 'linkedin'],
+  ['replies', 'Replies', 'reply', 'reply'],
 ];
 
 function ReplyLogger({ store }) {
@@ -38,7 +37,7 @@ function ReplyLogger({ store }) {
 
   return (
     <section className="card logger" aria-label="Log a reply or bounce">
-      <label className="field-label" htmlFor="reply-search">Got a reply or bounce in Outlook?</label>
+      <label className="field-label" htmlFor="reply-search">Got a reply or bounce in your inbox?</label>
       <input id="reply-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name, company or email to find the contact" autoComplete="off" />
       {flash && <p className="notice good" role="status">{flash}</p>}
       {error && <p className="notice bad" role="alert">{error}</p>}
@@ -76,9 +75,9 @@ export default function Today({ store }) {
   const [checking, setChecking] = useState(false);
   useEffect(() => {
     let live = true;
-    outlook.currentAccount(settings).then((a) => { if (live) setAccount(a); }).catch(() => { if (live) setAccount(null); });
+    actions.mailboxFor(settings).currentAccount(settings).then((a) => { if (live) setAccount(a); }).catch(() => { if (live) setAccount(null); });
     return () => { live = false; };
-  }, [settings.outlookClientId, settings.outlookTenant]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.outlookClientId, settings.outlookTenant, settings.sendVia, settings.gmailClientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lists = { first: queues.first, followups: queues.followups, linkedin: queues.linkedin, replies: queues.replies };
   const items = lists[tab];
@@ -139,8 +138,14 @@ export default function Today({ store }) {
   const notApproved = drafted.filter((c) => !draftOf(c)?.approved);
   const sendPace = Math.max(1, Number(settings.sendPaceSeconds) || 3) * 1000;
   const approveAll = async () => { for (const c of notApproved) await actions.setApproved(c.id, true); reload(); };
-  const sendApproved = () => runBatch(approvedList, async (c) => {
-    const once = () => actions.sendViaOutlook(c.id);
+  const box = L.MAILBOX_NAMES[L.sendVia(settings)];
+  const sendApproved = async () => {
+    // Renew the mailbox sign-in first, while this is still a button click (pop-ups are allowed).
+    try { await actions.prepareMailbox(); } catch (e) { setBatch({ running: false, done: 0, total: approvedList.length, verb: 'Sending', doneText: 'Sent', error: e?.message || `Could not reach ${box}.` }); return; }
+    return sendBatch();
+  };
+  const sendBatch = () => runBatch(approvedList, async (c) => {
+    const once = () => actions.sendViaMailbox(c.id);
     let r;
     try { r = await once(); } catch (e) {
       if (!e?.retryAfter) throw e;
@@ -152,10 +157,11 @@ export default function Today({ store }) {
   const checkReplies = async () => {
     setChecking(true);
     try {
-      const r = await actions.checkOutlookReplies();
+      await actions.prepareMailbox();
+      const r = await actions.checkMailboxReplies();
       setCheckMsg(r.replies || r.bounces ? `Found ${r.replies} repl${r.replies === 1 ? 'y' : 'ies'} and ${r.bounces} bounce${r.bounces === 1 ? '' : 's'}. Follow-ups stopped${r.paused ? `; ${r.paused} colleague${r.paused === 1 ? '' : 's'} paused` : ''}.` : `No new replies (${r.checked} new messages checked).`);
     } catch (e) {
-      setCheckMsg(e?.message || 'Could not check Outlook.');
+      setCheckMsg(e?.message || `Could not check ${box}.`);
     } finally {
       setChecking(false);
       reload();
@@ -170,19 +176,19 @@ export default function Today({ store }) {
       <header className="screen-head">
         <div>
           <h1>Today</h1>
-          <p className="muted">{dateLabel} · {queues.sentToday} of {queues.cap} emails sent today</p>
+          <p className="muted">{dateLabel} · {queues.sentToday} of {queues.cap} emails sent today{account && settings.lastReplyCheckAt ? ` · inbox last checked ${fmtDateTime(settings.lastReplyCheckAt)}` : ''}</p>
         </div>
-        {account && <button type="button" className="btn" disabled={checking} onClick={checkReplies}>{checking ? 'Checking Outlook…' : 'Check Outlook for replies'}</button>}
+        {account && <button type="button" className="btn" disabled={checking} onClick={checkReplies}><Icon name="refresh" />{checking ? `Checking ${box}…` : `Check ${box} for replies`}</button>}
       </header>
       {checkMsg && <p className="notice good" role="status">{checkMsg}</p>}
 
       <ReplyLogger store={store} />
 
       <div className="tabs" role="tablist" aria-label="Today's work">
-        {TABS.map(([key, label, tabKind]) => (
+        {TABS.map(([key, label, tabKind, icon]) => (
           <button key={key} type="button" role="tab" id={`tab-${key}`} data-kind={tabKind} aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'}
             disabled={batch?.running} onClick={() => { setTab(key); setBatch(null); }}>
-            {label} <span className="count">{lists[key].length}</span>
+            <Icon name={icon} />{label} <span className="count">{lists[key].length}</span>
           </button>
         ))}
       </div>
@@ -194,16 +200,16 @@ export default function Today({ store }) {
               <>
                 <progress value={batch.done} max={batch.total} aria-label={`${batch.verb} progress`} />
                 <span>{batch.verb} {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
-                <button type="button" className="btn" onClick={() => { stop.current = true; }}>Stop</button>
+                <button type="button" className="btn" onClick={() => { stop.current = true; }}><Icon name="stop" />Stop</button>
               </>
             ) : (
               <>
                 <button type="button" className="btn primary" onClick={draftAll} disabled={todo.length === 0}>
-                  {todo.length ? `Draft all (${todo.length})` : 'All drafted'}
+                  <Icon name="spark" />{todo.length ? `Draft all (${todo.length})` : 'All drafted'}
                 </button>
                 {toResearch.length > 0 && (
                   <button type="button" className="btn" onClick={researchAll} title="Search the web for each company once. Results wait on each card for you to review.">
-                    Research companies ({toResearch.length})
+                    <Icon name="search" />Research companies ({toResearch.length})
                   </button>
                 )}
                 <span className="muted">
@@ -218,19 +224,19 @@ export default function Today({ store }) {
         {kind !== 'linkedin' && items.length > 0 && !batch?.running && (
           account ? (
             <div className="send-bar">
-              <ConfirmButton label={`Send approved (${approvedList.length})`} className="btn primary" disabled={!approvedList.length}
+              <ConfirmButton icon="send" label={`Send approved (${approvedList.length})`} className="btn primary" disabled={!approvedList.length}
                 question={`Send ${approvedList.length} email${approvedList.length === 1 ? '' : 's'} from ${account.username} now?`} confirmLabel="Yes, send" confirmClass="btn primary" onConfirm={sendApproved} />
               {notApproved.length > 0 && (
-                <ConfirmButton label={`Approve all drafted (${notApproved.length})`} className="btn"
+                <ConfirmButton icon="checks" label={`Approve all drafted (${notApproved.length})`} className="btn"
                   question={`Approve ${notApproved.length} drafts? Only do this after reading them.`} confirmLabel="Yes, approve" confirmClass="btn primary" onConfirm={approveAll} />
               )}
-              <button type="button" className="btn quiet" onClick={() => setCompact((v) => !v)}>{compact ? 'Full cards' : 'Compact list'}</button>
-              <span className="muted">Sends from {account.username} through Outlook, {sendPace / 1000}s apart, with CC and {settings.emailFont || 'Aptos'} {settings.emailFontSize || 11}pt.</span>
+              <button type="button" className="btn quiet" onClick={() => setCompact((v) => !v)}><Icon name="list" />{compact ? 'Full cards' : 'Compact list'}</button>
+              <span className="muted">Sends from {account.username} through {box}, {sendPace / 1000}s apart, with CC and {settings.emailFont || 'Aptos'} {settings.emailFontSize || 11}pt.</span>
             </div>
           ) : (
             <div className="send-bar">
-              <button type="button" className="btn quiet" onClick={() => setCompact((v) => !v)}>{compact ? 'Full cards' : 'Compact list'}</button>
-              <span className="muted">To send approved emails in bulk, connect Outlook in <a href="#settings">Settings</a>. Until then, use Open in Outlook on each email.</span>
+              <button type="button" className="btn quiet" onClick={() => setCompact((v) => !v)}><Icon name="list" />{compact ? 'Full cards' : 'Compact list'}</button>
+              <span className="muted">To send approved emails in bulk, connect Outlook or Gmail in <a href="#settings">Settings</a>. Until then, open each email in your mail app and send it there.</span>
             </div>
           )
         )}

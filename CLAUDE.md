@@ -15,7 +15,7 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 - `npm run test:server` : server tests on PGlite, run twice (direct, and through `pg` over a socket) (`tests/server.test.mjs`, `tests/server-pool.test.mjs`).
 - `npm run dev:server` : the real server on :8080 with a throwaway database; `npm run dev -- --mode api` proxies /api to it.
 - `npm start` : production server (needs DATABASE_URL and JWT_SECRET).
-- `npm test` : `node tests/logic.test.mjs` (Node assert, no framework). Run after every change to `logic.js` or `ai.js`.
+- `npm test` : `node tests/logic.test.mjs` (Node assert, no framework) then `tests/mailbox.test.mjs` (Gmail against a fake Google). Run after every change to `logic.js` or `ai.js`.
 - `npm run build` : production build into `dist/`
 
 ## Code map
@@ -25,6 +25,7 @@ Personal outbound-sales tool for a business development manager at TalentiFi-X (
 - `server/` : Express 5 + PostgreSQL. `app.js` = API (JWT sign-in, Sign in with Google, invite list via ALLOWED_EMAILS) and serves `dist/`; `store.js` = the ONLY SQL (tables: users, settings, contacts, activities, drafts, counters; records are JSONB keyed by owner + the app's numeric id; `fromPool` for node-postgres, `fromPGlite` for tests/dev); `index.js` = production start (DATABASE_URL, JWT_SECRET, GOOGLE_CLIENT_ID); `dev.js` = local run on in-process PGlite. The server imports `src/lib/logic.js` for shared rules.
 - `extension/` : Chrome MV3 clipper (activeTab, scripting, storage). `popup.js` captures the current tab (`capturePage`) and calls `/api/clips/match|attach|new-contact` with an extension key from `/api/auth/extension-key` (180-day JWT). The server allows CORS only for `chrome-extension://` origins. Rules: `matchClip`, `contactFromProfile`, `applyClip`, `clipForResearch` in logic.js; AI extraction stays in the web app (`researchClip`). Local preview: `/extension-preview/popup.html` on `npm run dev:server`.
 - `src/lib/outlook.js` : the ONLY file that talks to Microsoft Graph (MSAL pop-up sign-in, send as the user, reply in thread via createReply, read inbox). `public/redirect.html` is the pop-up return page.
+- `src/lib/gmail.js` : the ONLY file that talks to Gmail (Google Identity Services token pop-up, scopes `gmail.send` + `gmail.readonly`, raw MIME send built by `mimeMessage` in logic.js, thread headers for follow-ups, inbox read). Same functions as `outlook.js`; `actions.mailboxFor(settings)` picks one from `settings.sendVia` (`outlook` | `gmail`). The thread id is stored in `contact.outlookConversationId` for both. Tokens last one hour, so `actions.prepareMailbox()` must run inside the button click before sending or checking. Tests: `tests/mailbox.test.mjs`.
 - `src/lib/ai.js` : the ONLY file that calls an AI provider. Providers (templates, Gemini, Groq, Anthropic), prompts, JSON parsing, friendly errors, templates.
 - `src/actions.js` : glue. Re-reads the contact from storage, runs a `logic.js` rule, commits contact + activities.
 - `src/App.jsx` : shell, nav, hash routing, loads all data and passes `store` down.

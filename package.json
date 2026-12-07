@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/logic.test.mjs",
+    "test": "node tests/logic.test.mjs && node --test tests/mailbox.test.mjs",
     "test:server": "node --test tests/server.test.mjs tests/server-pool.test.mjs",
     "start": "node server/index.js",
     "dev:server": "node server/dev.js"

@@ -3,7 +3,7 @@ import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as actions from '../actions.js';
 import ContactDrawer from '../components/ContactDrawer.jsx';
-import { ScorePill, StatusPill, ConfirmButton, fmtDate } from '../components/ui.jsx';
+import { ScorePill, StatusPill, ConfirmButton, fmtDate, fmtDateTime } from '../components/ui.jsx';
 
 const PAGE = 100;
 const SORTS = {
@@ -119,7 +119,7 @@ export default function Contacts({ store }) {
             <thead>
               <tr>
                 <th className="check"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={togglePage} /></th>
-                <th>Name</th><th>Company</th><th>Score</th><th>Status</th><th>Emails</th><th>Next follow-up</th>
+                <th>Name</th><th>Company</th><th>Score</th><th>Status</th><th>Emails</th><th>Last email</th><th>Next follow-up</th>
               </tr>
             </thead>
             <tbody>
@@ -136,6 +136,7 @@ export default function Contacts({ store }) {
                   <td><ScorePill score={c._score} /></td>
                   <td><StatusPill status={c.status} />{!L.isValidEmail(c.email) && <div className="muted">LinkedIn only</div>}</td>
                   <td>{c.step || 0}</td>
+                  <td className="nowrap">{c.lastSentAt ? fmtDateTime(c.lastSentAt) : <span className="muted">Not yet</span>}</td>
                   <td>{fmtDate(c.nextFollowUpAt)}</td>
                 </tr>
               ))}

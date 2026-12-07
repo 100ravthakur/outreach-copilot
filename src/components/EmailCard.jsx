@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as L from '../lib/logic.js';
 import * as db from '../lib/db.js';
 import * as actions from '../actions.js';
-import { ScorePill, ConfirmButton, useFlash, fmtDate, fmtDateTime } from './ui.jsx';
+import { ScorePill, ConfirmButton, useFlash, fmtDate, fmtDateTime, Icon } from './ui.jsx';
 import ResearchPanel from './ResearchPanel.jsx';
 
 export function ContactHeader({ contact, contacts, extra }) {
@@ -115,7 +115,7 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
   const thread = kind === 'first' ? [] : actions.threadOf(contact.id, activities);
   const words = L.wordCount(form.body);
   const id = `c${contact.id}`;
-  const mailName = settings.mailClient === 'mailto' ? 'mail app' : 'Outlook';
+  const mailName = settings.mailClient === 'mailto' ? 'mail app' : settings.mailClient === 'gmail' ? 'Gmail' : 'Outlook';
 
   const extra = kind === 'followup'
     ? <span className="pill">Follow-up {contact.step} · due {fmtDate(contact.nextFollowUpAt)}</span>
@@ -136,15 +136,16 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
             {form.subject ? <strong>{form.subject}</strong> : <span className="muted">No draft yet</span>}
             {firstLine && <span className="muted">{firstLine}</span>}
             {form.cc && <span className="pill">CC {form.cc}</span>}
+            {contact.lastSentAt && <span className="muted when"><Icon name="clock" />Last email {fmtDateTime(contact.lastSentAt)}</span>}
           </div>
         </div>
         {error && <p className="notice bad" role="alert">{error}</p>}
         <div className="actions tight">
           {form.body ? (
-            <button type="button" className={`btn ${approved ? 'good' : 'primary'}`} disabled={busy} aria-pressed={approved} onClick={toggleApprove}>{approved ? 'Approved' : 'Approve'}</button>
-          ) : <button type="button" className="btn primary" disabled={busy} onClick={write}>{busy ? 'Writing…' : 'Write with AI'}</button>}
-          <button type="button" className="btn" onClick={() => setExpanded(true)}>Review / edit</button>
-          <button type="button" className="btn quiet" disabled={busy} onClick={() => act(() => actions.skipToday(contact.id))}>Skip</button>
+            <button type="button" className={`btn ${approved ? 'good' : 'primary'}`} disabled={busy} aria-pressed={approved} onClick={toggleApprove}><Icon name="check" />{approved ? 'Approved' : 'Approve'}</button>
+          ) : <button type="button" className="btn primary" disabled={busy} onClick={write}><Icon name="spark" />{busy ? 'Writing…' : 'Write with AI'}</button>}
+          <button type="button" className="btn" onClick={() => setExpanded(true)}><Icon name="edit" />Review / edit</button>
+          <button type="button" className="btn quiet" disabled={busy} onClick={() => act(() => actions.skipToday(contact.id))}><Icon name="skip" />Skip</button>
         </div>
       </article>
     );
@@ -156,7 +157,7 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
       {compact && <div className="actions"><button type="button" className="btn small" onClick={() => setExpanded(false)}>Back to list</button></div>}
       {kind === 'reply' && contact.replyNeedsReview && (
         <div className="notice warn">
-          <p><strong>Reply found in Outlook.</strong>{lastReply?.preview ? ` "${lastReply.preview}"` : ''}</p>
+          <p><strong>Reply found in {lastReply?.via === 'gmail' ? 'Gmail' : 'your inbox'}.</strong>{lastReply?.preview ? ` "${lastReply.preview}"` : ''}</p>
           <div className="actions tight">
             <span>How did they reply?</span>
             {['positive', 'neutral', 'negative'].map((sv) => (
@@ -191,6 +192,7 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
         <div className="mail-meta">
           {form.angle && <span className="pill">Angle: {form.angle}</span>}
           <span className="muted">{words} words (with signature)</span>
+          {contact.lastSentAt && <span className="muted when"><Icon name="clock" />Last email sent {fmtDateTime(contact.lastSentAt)}</span>}
         </div>
         {form.lowEvidence && form.body && (
           <p className="notice warn">Low evidence: this is a role-based angle, not based on research. Read it before sending, or add research notes and rewrite.</p>
@@ -214,13 +216,13 @@ export default function EmailCard({ contact, kind, store, compact = false }) {
       {flash && <p className="notice good" role="status">{flash}</p>}
 
       <div className="actions">
-        <button type="button" className="btn" onClick={write} disabled={busy}>{busy ? 'Working…' : form.body ? 'Rewrite' : 'Write with AI'}</button>
+        <button type="button" className="btn" onClick={write} disabled={busy}><Icon name="spark" />{busy ? 'Working…' : form.body ? 'Rewrite' : 'Write with AI'}</button>
         {ready
-          ? <a className="btn primary" href={link} target={settings.mailClient === 'mailto' ? undefined : '_blank'} rel="noopener noreferrer">Open in {mailName}</a>
-          : <button type="button" className="btn primary" disabled>Open in {mailName}</button>}
-        <button type="button" className="btn" disabled={!form.body} onClick={async () => setFlash((await actions.copyText(form.body)) ? 'Body copied.' : 'Could not copy. Select the text and copy it yourself.')}>Copy body</button>
-        <button type="button" className={`btn ${approved ? 'good' : ''}`} disabled={busy || !ready} aria-pressed={approved} onClick={toggleApprove}>{approved ? 'Approved for sending' : 'Approve'}</button>
-        <button type="button" className="btn good" disabled={busy || !ready} onClick={sent} title={ready ? '' : 'Write the email first'}>{kind === 'reply' ? 'I replied' : 'I sent it'}</button>
+          ? <a className="btn primary" href={link} target={settings.mailClient === 'mailto' ? undefined : '_blank'} rel="noopener noreferrer"><Icon name="open" />Open in {mailName}</a>
+          : <button type="button" className="btn primary" disabled><Icon name="open" />Open in {mailName}</button>}
+        <button type="button" className="btn" disabled={!form.body} onClick={async () => setFlash((await actions.copyText(form.body)) ? 'Body copied.' : 'Could not copy. Select the text and copy it yourself.')}><Icon name="copy" />Copy body</button>
+        <button type="button" className={`btn ${approved ? 'good' : ''}`} disabled={busy || !ready} aria-pressed={approved} onClick={toggleApprove}><Icon name="check" />{approved ? 'Approved for sending' : 'Approve'}</button>
+        <button type="button" className="btn good" disabled={busy || !ready} onClick={sent} title={ready ? '' : 'Write the email first'}><Icon name="send" />{kind === 'reply' ? 'I replied' : 'I sent it'}</button>
         {kind === 'reply' ? (
           <>
             <button type="button" className="btn" disabled={busy} onClick={() => act(() => actions.logMeeting(contact.id))}>Meeting booked</button>

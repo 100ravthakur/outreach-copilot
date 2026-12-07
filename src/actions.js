@@ -5,6 +5,15 @@ import * as L from './lib/logic.js';
 import * as db from './lib/db.js';
 import * as ai from './lib/ai.js';
 import * as outlook from './lib/outlook.js';
+import * as gmail from './lib/gmail.js';
+
+/** The mailbox chosen in Settings (Outlook or Gmail). Both expose the same functions. */
+export const mailboxFor = (settings) => (L.sendVia(settings) === 'gmail' ? gmail : outlook);
+/** Call from a button click before sending or checking: Gmail may need to renew its hourly sign-in in a pop-up. */
+export async function prepareMailbox() {
+  const settings = await db.getSettings();
+  if (L.sendVia(settings) === 'gmail') await gmail.ensureToken(settings);
+}
 
 async function run(contactId, fn) {
   const contact = await db.getContact(contactId);
@@ -181,7 +190,7 @@ export async function copyText(text) {
   }
 }
 
-/* ---------- Outlook: send approved drafts, check replies ---------- */
+/* ---------- Outlook or Gmail: send approved drafts, check replies ---------- */
 
 /** Mark a draft as reviewed and ready to send (or take that back). */
 export async function setApproved(contactId, approved) {
@@ -194,10 +203,10 @@ export async function setApproved(contactId, approved) {
 }
 
 /**
- * Send one approved draft through Outlook and record it exactly like "I sent it".
+ * Send one approved draft through the connected mailbox (Outlook or Gmail) and record it exactly like "I sent it".
  * Checks every rule first (first-touch guard, stop statuses, daily cap) so nothing is sent that the rules forbid.
  */
-export async function sendViaOutlook(contactId) {
+export async function sendViaMailbox(contactId) {
   const [settings, activities, data] = await Promise.all([db.getSettings(), db.allActivities(), db.loadAll()]);
   const contact = await db.getContact(contactId);
   const d = data.drafts.get(db.draftKey(contactId));
@@ -208,26 +217,29 @@ export async function sendViaOutlook(contactId) {
     ? L.applyReplySent(contact, d, now)
     : L.applySent(contact, d, settings, now, L.sendsToday(activities, now));
   if (!dry.ok) return dry;
-  const sent = await outlook.sendEmail(settings, {
+  const via = L.sendVia(settings);
+  const sent = await mailboxFor(settings).sendEmail(settings, {
     to: contact.email,
     cc: L.parseAddressList(d.cc),
     subject: d.subject,
     html: L.emailHtml(d.body, settings),
+    text: d.body,
     conversationId: d.kind === 'first' ? '' : contact.outlookConversationId || '',
   });
-  const payload = { ...d, via: 'outlook', conversationId: sent.conversationId };
+  const payload = { ...d, via, conversationId: sent.conversationId };
   return d.kind === 'reply' ? markReplySent(contactId, payload) : markSent(contactId, payload);
 }
 
 /**
- * Look in the Outlook inbox for replies, bounces and out-of-office messages since the last check.
+ * Look in the connected inbox (Outlook or Gmail) for replies, bounces and out-of-office messages since the last check.
  * Replies stop the sequence (and pause the company); bounces mark the contact bounced.
  */
-export async function checkOutlookReplies() {
+export async function checkMailboxReplies() {
   const settings = await db.getSettings();
   const since = settings.lastReplyCheckAt || new Date(Date.now() - 14 * 86400000).toISOString();
   const started = new Date().toISOString();
-  const messages = await outlook.inboxSince(settings, since);
+  const via = L.sendVia(settings);
+  const messages = await mailboxFor(settings).inboxSince(settings, since);
   const found = { replies: 0, bounces: 0, auto: 0, paused: 0 };
   for (const msg of messages.reverse()) {
     const hit = L.classifyInbound(msg, await db.allContacts());
@@ -238,7 +250,7 @@ export async function checkOutlookReplies() {
       if (r.ok) found.bounces++;
       continue;
     }
-    const r = await pauseColleagues(await run(hit.contact.id, (c) => L.applyDetectedReply(c, msg)));
+    const r = await pauseColleagues(await run(hit.contact.id, (c) => L.applyDetectedReply(c, msg, new Date(), via)));
     if (r.ok) { found.replies++; found.paused += r.paused || 0; }
   }
   await db.saveSettings({ ...(await db.getSettings()), lastReplyCheckAt: started });

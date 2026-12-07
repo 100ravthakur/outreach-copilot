@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = {
   emailFontSize: 11,
   outlookClientId: '',
   outlookTenant: 'organizations',
+  sendVia: 'outlook', // 'outlook' | 'gmail': which mailbox bulk sending and reply checks use
+  gmailClientId: '', // empty: the server's Sign in with Google client ID is used
   sendPaceSeconds: 3,
   checkRepliesMinutes: 10,
   icpBest: 'Fintech, BFSI, Banking, Insurance, NBFC, Financial services, Payments, Lending, Wealth',
@@ -566,6 +568,7 @@ export function buildQueues(contacts, activities, settings, now = new Date()) {
 export const MAIL_CLIENTS = {
   outlook_work: 'Outlook on the web (work account)',
   outlook_com: 'Outlook.com (personal)',
+  gmail: 'Gmail',
   mailto: 'Default mail app (mailto)',
 };
 
@@ -577,6 +580,12 @@ export function outlookLink(client, { to = '', cc = '', subject = '', body = '' 
     if (clean(cc)) parts.push(`cc=${enc(clean(cc))}`);
     parts.push(`subject=${enc(subject)}`, `body=${enc(String(body).replace(/\r?\n/g, '\r\n'))}`);
     return `mailto:${enc(clean(to))}?${parts.join('&')}`;
+  }
+  if (client === 'gmail') {
+    parts.push('view=cm', 'fs=1', `to=${enc(clean(to))}`);
+    if (clean(cc)) parts.push(`cc=${enc(clean(cc))}`);
+    parts.push(`su=${enc(subject)}`, `body=${enc(body)}`);
+    return `https://mail.google.com/mail/?${parts.join('&')}`;
   }
   const base = client === 'outlook_com'
     ? 'https://outlook.live.com/mail/0/deeplink/compose'
@@ -975,6 +984,53 @@ export function emailHtml(text, settings = DEFAULT_SETTINGS) {
   return `<div style="${style}">${paras.join('')}</div>`;
 }
 
+/** Which mailbox sends in bulk: 'gmail' or 'outlook' (the default). */
+export function sendVia(settings) {
+  return settings?.sendVia === 'gmail' ? 'gmail' : 'outlook';
+}
+export const MAILBOX_NAMES = { outlook: 'Outlook', gmail: 'Gmail' };
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** UTF-8 text -> base64 (works the same in the browser and in Node). */
+export function base64Utf8(text) {
+  const bytes = new TextEncoder().encode(String(text ?? ''));
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
+    out += B64[a >> 2] + B64[((a & 3) << 4) | ((b ?? 0) >> 4)]
+      + (b === undefined ? '=' : B64[((b & 15) << 2) | ((c ?? 0) >> 6)])
+      + (c === undefined ? '=' : B64[c & 63]);
+  }
+  return out;
+}
+const wrap76 = (s) => s.match(/.{1,76}/g)?.join('\r\n') || '';
+const oneLine = (s) => clean(s).replace(/[\r\n]+/g, ' ');
+const headerText = (s) => { const t = oneLine(s); return /^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${base64Utf8(t)}?=`; };
+
+/**
+ * A complete email (RFC 5322) with a plain-text and an HTML part, for mail APIs that take a raw message (Gmail).
+ * inReplyTo / references keep a follow-up inside the original thread.
+ */
+export function mimeMessage({ to, cc = [], subject = '', text = '', html = '', inReplyTo = '', references = '' }) {
+  const addr = (list) => [].concat(list || []).map(normaliseEmail).filter(isValidEmail);
+  const toList = addr(to);
+  if (!toList.length) throw new Error('The email has no valid recipient.');
+  const boundary = `oc_${base64Utf8(`${toList[0]}|${subject}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}_part`;
+  const head = [
+    `To: ${toList.join(', ')}`,
+    addr(cc).length ? `Cc: ${addr(cc).join(', ')}` : '',
+    `Subject: ${headerText(subject)}`,
+    inReplyTo ? `In-Reply-To: ${oneLine(inReplyTo)}` : '',
+    references || inReplyTo ? `References: ${oneLine(references || inReplyTo)}` : '',
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+  ].filter(Boolean);
+  const part = (type, body) => [`--${boundary}`, `Content-Type: ${type}; charset="UTF-8"`, 'Content-Transfer-Encoding: base64', '', wrap76(base64Utf8(body))];
+  return [...head, '', ...part('text/plain', String(text).replace(/\r?\n/g, '\r\n')), ...part('text/html', html), `--${boundary}--`, ''].join('\r\n');
+}
+/** base64 -> the URL-safe form Gmail wants for a raw message. */
+export const base64Url = (text) => base64Utf8(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
 /** "a@x.com; b@y.com, bad" -> ['a@x.com', 'b@y.com'] */
 export function parseAddressList(text) {
   return [...new Set(String(text || '').split(/[;,\s]+/).map(normaliseEmail).filter(isValidEmail))];
@@ -1010,11 +1066,11 @@ export function classifyInbound(msg, contacts) {
   return { type: 'reply', contact };
 }
 
-/** A reply found in Outlook: stop the sequence, mark it for the user to classify. */
-export function applyDetectedReply(contact, msg, now = new Date()) {
+/** A reply found in the mailbox (Outlook or Gmail): stop the sequence, mark it for the user to classify. */
+export function applyDetectedReply(contact, msg, now = new Date(), via = 'outlook') {
   const r = applyReply(contact, 'neutral', now);
   r.contact = { ...r.contact, replyNeedsReview: true };
-  r.activities[0] = { ...r.activities[0], via: 'outlook', preview: clean(msg?.bodyPreview).slice(0, 300) };
+  r.activities[0] = { ...r.activities[0], via, preview: clean(msg?.bodyPreview).slice(0, 300) };
   return r;
 }
 

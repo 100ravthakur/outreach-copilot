@@ -848,6 +848,51 @@ test('incoming mail: replies, bounces and out-of-office are told apart', () => {
   assert.equal(L.classifyInbound({ from: 'asha@acme.example.com', subject: 'Old', conversationId: 'C1', receivedDateTime: '2026-11-09T09:00:00.000Z' }, list), null);
   assert.equal(L.classifyInbound({ from: 'asha@acme.example.com', subject: 'Re', conversationId: 'C1', receivedDateTime: at }, [{ ...sent, status: 'replied' }]), null);
 });
+test('Gmail: compose link, raw message, threading headers and which mailbox sends', () => {
+  const link = new URL(L.outlookLink('gmail', { to: 'a@b.example.com', cc: 'boss@x.example.com', subject: 'Hi & hello', body: 'Line 1\nLine 2' }));
+  assert.equal(link.origin + link.pathname, 'https://mail.google.com/mail/');
+  assert.deepEqual([link.searchParams.get('view'), link.searchParams.get('to'), link.searchParams.get('cc'), link.searchParams.get('su'), link.searchParams.get('body')],
+    ['cm', 'a@b.example.com', 'boss@x.example.com', 'Hi & hello', 'Line 1\nLine 2']);
+  assert.ok(L.MAIL_CLIENTS.gmail);
+
+  assert.equal(L.sendVia({}), 'outlook');
+  assert.equal(L.sendVia({ sendVia: 'gmail' }), 'gmail');
+  assert.equal(L.base64Utf8('héllo ₹'), Buffer.from('héllo ₹', 'utf8').toString('base64'));
+  assert.equal(L.base64Utf8('ab'), 'YWI=');
+
+  const body = 'Hi Asha,\n\nRole is open – ₹ budget approved.';
+  const mime = L.mimeMessage({ to: 'Asha@Acme.example.com', cc: ['boss@x.example.com', 'bad'], subject: 'Hiring at Acme', text: body, html: L.emailHtml(body) });
+  const head = mime.split('\r\n\r\n')[0];
+  assert.match(head, /^To: asha@acme\.example\.com\r\nCc: boss@x\.example\.com\r\nSubject: Hiring at Acme\r\n/);
+  assert.match(head, /MIME-Version: 1\.0/);
+  assert.ok(!/In-Reply-To|References/.test(head));
+  const boundary = head.match(/boundary="([^"]+)"/)[1];
+  const parts = mime.split('--' + boundary).slice(1, -1);
+  assert.equal(parts.length, 2);
+  const decode = (p) => Buffer.from(p.split('\r\n\r\n')[1].replace(/\s/g, ''), 'base64').toString('utf8');
+  assert.match(parts[0], /text\/plain; charset="UTF-8"/);
+  assert.equal(decode(parts[0]), body.replace(/\n/g, '\r\n'));
+  assert.match(parts[1], /text\/html/);
+  assert.match(decode(parts[1]), /font-family: Aptos.*11pt.*₹ budget approved/);
+  assert.ok(mime.split('\r\n').every((line) => line.length <= 120));
+
+  // Follow-ups carry the thread headers; a non-ASCII subject is encoded; header injection is not possible.
+  const f = L.mimeMessage({ to: 'asha@acme.example.com', subject: 'Re: café\r\nBcc: evil@x.example.com', text: 'x', html: '<p>x</p>', inReplyTo: '<m1@mail.example.com>', references: '<m0@mail.example.com> <m1@mail.example.com>' });
+  const fh = f.split('\r\n\r\n')[0];
+  assert.match(fh, /In-Reply-To: <m1@mail\.example\.com>\r\nReferences: <m0@mail\.example\.com> <m1@mail\.example\.com>/);
+  assert.match(fh, /Subject: =\?UTF-8\?B\?/);
+  assert.ok(!/^Bcc:/m.test(fh));
+  assert.throws(() => L.mimeMessage({ to: 'not-an-address', subject: 's', text: 'x', html: 'x' }), /recipient/);
+  assert.ok(!/[+/=]/.test(L.base64Url('??>>~~ any text')));
+
+  // Sent through Gmail: thread id kept, activity says gmail; a Gmail bounce is recognised.
+  const r = L.applySent(mk(), draft({ kind: 'first', via: 'gmail', conversationId: 'T1' }), settings, THU, 0);
+  assert.deepEqual([r.contact.outlookConversationId, r.activities[0].via], ['T1', 'gmail']);
+  const sent = { ...mk({ email: 'ravi@beta.example.com' }), step: 1, status: 'in_sequence', outlookConversationId: 'T9', lastSentAt: '2026-11-10T09:00:00.000Z' };
+  const b = L.classifyInbound({ from: 'mailer-daemon@googlemail.com', subject: 'Delivery Status Notification (Failure)', bodyPreview: 'Address not found', conversationId: 'T9', receivedDateTime: '2026-11-11T09:00:00.000Z' }, [sent]);
+  assert.equal(b.type, 'bounce');
+  assert.equal(L.applyDetectedReply({ ...sent }, { bodyPreview: 'ok' }, THU, 'gmail').activities[0].via, 'gmail');
+});
 test('a detected reply stops follow-ups and waits for the user to classify it', () => {
   const sent = { ...mk(), step: 1, status: 'in_sequence', nextFollowUpAt: '2026-11-13' };
   const r = L.applyDetectedReply(sent, { bodyPreview: 'Sounds good, call me Tuesday' }, THU);

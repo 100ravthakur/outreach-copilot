@@ -160,7 +160,7 @@ export default function Accounts({ store }) {
                     <span>{a.replies} {a.replies === 1 ? 'reply' : 'replies'}</span>
                     {a.meetings > 0 && <span>{a.meetings} meeting{a.meetings === 1 ? '' : 's'}</span>}
                     <span>{a.nextFollowUpAt ? `Next ${fmtDate(a.nextFollowUpAt)}` : 'No follow-up'}</span>
-                    <span>{a.lastActivityAt ? `Last ${fmtDate(a.lastActivityAt)}` : 'No activity'}</span>
+                    <span>{a.lastActivityAt ? `Last ${fmtDateTime(a.lastActivityAt)}` : 'No activity'}</span>
                   </span>
                 </button>
                 {isOpen && <AccountDetail account={a} store={store} onOpen={setDrawerId} />}

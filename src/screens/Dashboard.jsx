@@ -333,7 +333,7 @@ export default function Dashboard({ store }) {
         <section className="card span-4 promo">
           <span className="promo-ico">{ICON.spark}</span>
           <h2>Today&apos;s outreach</h2>
-          <p>Drafts are ready to write with AI, review and send from Outlook.</p>
+          <p>Drafts are ready to write with AI, review and send from your mailbox.</p>
           <ul className="promo-list">
             <li><b><CountUp value={queues.first.length} /></b>first emails</li>
             <li><b><CountUp value={queues.followups.length} /></b>follow-ups due</li>
