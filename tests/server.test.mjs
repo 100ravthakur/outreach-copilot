@@ -52,7 +52,7 @@ const register = async (email, password = 'correct-horse-1', name = 'Jay') => ca
 test('health says this is the Outreach Copilot server', async () => {
   const r = await call('GET', '/api/health');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { ok: true, app: 'outreach-copilot', registration: 'invite', googleClientId: 'test-client.apps.googleusercontent.com' });
+  assert.deepEqual(r.json, { ok: true, app: 'outreach-copilot', registration: 'invite', googleClientId: 'test-client.apps.googleusercontent.com', gmailClientId: 'test-client.apps.googleusercontent.com' });
 });
 
 test('sign-up is limited to the invite list, needs a real password, and logs in', async () => {
