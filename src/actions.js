@@ -241,10 +241,14 @@ export async function checkMailboxReplies() {
   const via = L.sendVia(settings);
   const messages = await mailboxFor(settings).inboxSince(settings, since);
   const found = { replies: 0, bounces: 0, auto: 0, paused: 0 };
+  // Contacts are read once and again only after a message changed one of them.
+  let contacts = await db.allContacts();
   for (const msg of messages.reverse()) {
-    const hit = L.classifyInbound(msg, await db.allContacts());
+    if (!contacts) contacts = await db.allContacts();
+    const hit = L.classifyInbound(msg, contacts);
     if (!hit) continue;
     if (hit.type === 'auto') { found.auto++; continue; }
+    contacts = null;
     if (hit.type === 'bounce') {
       const r = await run(hit.contact.id, (c) => L.applyBounce(c));
       if (r.ok) found.bounces++;

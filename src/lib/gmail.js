@@ -188,16 +188,21 @@ export async function sendEmail(settings, { to, cc = [], subject, html, text = '
 export async function inboxSince(settings, sinceIso) {
   const after = Math.floor(new Date(sinceIso).getTime() / 1000) || 0;
   const list = await gmail(settings, 'GET', `/messages?maxResults=60&q=${encodeURIComponent(`in:inbox after:${after}`)}`);
+  const ids = (list?.messages || []).map((m) => m.id);
   const out = [];
-  for (const m of list?.messages || []) {
-    const d = await gmail(settings, 'GET', `/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
-    out.push({
-      from: addressOf(header(d, 'From')),
-      subject: header(d, 'Subject'),
-      bodyPreview: d?.snippet || '',
-      conversationId: d?.threadId || '',
-      receivedDateTime: d?.internalDate ? new Date(Number(d.internalDate)).toISOString() : '',
-    });
+  // Ten at a time: quick, and well inside Gmail's per-second limit.
+  for (let i = 0; i < ids.length; i += 10) {
+    const batch = await Promise.all(ids.slice(i, i + 10).map((id) =>
+      gmail(settings, 'GET', `/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)));
+    for (const d of batch) {
+      out.push({
+        from: addressOf(header(d, 'From')),
+        subject: header(d, 'Subject'),
+        bodyPreview: d?.snippet || '',
+        conversationId: d?.threadId || '',
+        receivedDateTime: d?.internalDate ? new Date(Number(d.internalDate)).toISOString() : '',
+      });
+    }
   }
   return out;
 }
