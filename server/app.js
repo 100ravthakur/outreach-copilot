@@ -21,7 +21,7 @@ const clean = (doc) => { const { _id, owner, ...rest } = doc || {}; return rest;
  * store: createStore(...) from store.js.
  * verifyGoogleToken: optional replacement for Google's check (tests).
  */
-export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path.join(here, '..', 'dist'), tokenDays = 30, googleClientId = '', verifyGoogleToken } = {}) {
+export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path.join(here, '..', 'dist'), tokenDays = 30, googleClientId = '', gmailClientId = '', verifyGoogleToken } = {}) {
   if (!store) throw new Error('createApp needs a store.');
   if (!jwtSecret || jwtSecret.length < 16) throw new Error('JWT_SECRET must be set (16+ characters).');
   // Checks a Google sign-in token really came from Google, for this app (audience = our Client ID).
@@ -73,7 +73,7 @@ export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path
     return next();
   };
 
-  app.get('/api/health', (req, res) => res.json({ ok: true, app: 'outreach-copilot', registration: allowed.length ? 'invite' : 'open', googleClientId: googleClientId || '' }));
+  app.get('/api/health', (req, res) => res.json({ ok: true, app: 'outreach-copilot', registration: allowed.length ? 'invite' : 'open', googleClientId: googleClientId || '', gmailClientId: gmailClientId || googleClientId || '' }));
 
   app.post('/api/auth/register', limited, wrap(async (req, res) => {
     const email = normaliseEmail(req.body?.email);

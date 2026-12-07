@@ -98,7 +98,7 @@ export default function App() {
   const start = useCallback(async () => {
     const m = await db.initStorage();
     setMode(m);
-    if (m === 'server') gmail.setFallbackClientId(db.account.info().googleClientId);
+    if (m === 'server') gmail.setFallbackClientId(db.account.info().gmailClientId || db.account.info().googleClientId);
     if (m === 'server' && !db.account.currentUser()) { setNeedSignIn(true); return; }
     setNeedSignIn(false);
     await reload();
