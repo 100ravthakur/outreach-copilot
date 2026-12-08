@@ -107,7 +107,7 @@ Note: your data is tied to the browser *and* the web address. If you move from l
 | --- | --- | --- | --- |
 | Built-in templates | Free, no key | None | Instant |
 | Google Gemini (`gemini-2.5-flash`) | Free tier | Roughly 10 requests a minute and a few hundred a day | 6.5 seconds between drafts |
-| Groq (`llama-3.3-70b-versatile`) | Free tier | Roughly 30 requests a minute and about 1,000 a day | 2.5 seconds between drafts |
+| Groq (`openai/gpt-oss-120b`) | Free tier | Roughly 30 requests a minute and about 1,000 a day | 2.5 seconds between drafts |
 | OpenAI (`gpt-6.2-sol`) | Paid per use; web search $10 per 1,000 searches plus tokens | Depends on your account | 1 second between drafts |
 | Anthropic Claude | Paid per use | Depends on your plan | 1.2 seconds between drafts |
 

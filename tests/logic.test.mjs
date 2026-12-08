@@ -253,7 +253,7 @@ test('AI email layout: greeting on its own line, short paragraphs', () => {
 test('provider defaults and pacing', () => {
   assert.equal(AI.providerOf({}), 'templates');
   assert.equal(AI.modelOf({ aiProvider: 'gemini' }), 'gemini-2.5-flash');
-  assert.equal(AI.modelOf({ aiProvider: 'groq' }), 'llama-3.3-70b-versatile');
+  assert.equal(AI.modelOf({ aiProvider: 'groq' }), 'openai/gpt-oss-120b');
   assert.equal(AI.modelOf({ aiProvider: 'groq', aiModel: 'custom' }), 'custom');
   assert.equal(AI.paceMs({ aiProvider: 'templates' }), 0);
   assert.ok(AI.paceMs({ aiProvider: 'gemini' }) >= 4000);

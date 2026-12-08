@@ -6,7 +6,7 @@ import { fullName, followUpSubject, DEFAULT_PITCH, FACT_KINDS } from './logic.js
 export const PROVIDERS = {
   templates: { label: 'Built-in templates (free, no key)', defaultModel: '', needsKey: false, paceMs: 0 },
   gemini: { label: 'Google Gemini (free tier)', defaultModel: 'gemini-2.5-flash', needsKey: true, paceMs: 6500, keyUrl: 'https://aistudio.google.com/apikey' },
-  groq: { label: 'Groq (free tier)', defaultModel: 'llama-3.3-70b-versatile', needsKey: true, paceMs: 2500, keyUrl: 'https://console.groq.com/keys' },
+  groq: { label: 'Groq (free tier)', defaultModel: 'openai/gpt-oss-120b', needsKey: true, paceMs: 2500, keyUrl: 'https://console.groq.com/keys' },
   openai: { label: 'OpenAI (paid)', defaultModel: 'gpt-6.2-sol', needsKey: true, paceMs: 1000, keyUrl: 'https://platform.openai.com/api-keys' },
   anthropic: { label: 'Anthropic Claude (paid)', defaultModel: 'claude-opus-5-5', needsKey: true, paceMs: 1200, keyUrl: 'https://console.anthropic.com/settings/keys' },
 };
