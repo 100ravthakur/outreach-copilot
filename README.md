@@ -106,7 +106,7 @@ Note: your data is tied to the browser *and* the web address. If you move from l
 | Provider | Cost | Typical free limit | Pacing used by "Draft all" |
 | --- | --- | --- | --- |
 | Built-in templates | Free, no key | None | Instant |
-| Google Gemini (`gemini-2.5-flash`) | Free tier | Roughly 10 requests a minute and a few hundred a day | 6.5 seconds between drafts |
+| Google Gemini (`gemini-3.5-flash-lite`) | Free tier | Roughly 10 requests a minute and a few hundred a day | 6.5 seconds between drafts |
 | Groq (`openai/gpt-oss-120b`) | Free tier | Roughly 30 requests a minute and about 1,000 a day | 2.5 seconds between drafts |
 | OpenAI (`gpt-6.2-sol`) | Paid per use; web search $10 per 1,000 searches plus tokens | Depends on your account | 1 second between drafts |
 | Anthropic Claude | Paid per use | Depends on your plan | 1.2 seconds between drafts |
@@ -116,7 +116,7 @@ Limits change; check the provider's page. If you hit one, the app tells you in p
 About AI research:
 
 - The app never logs in to LinkedIn or reads LinkedIn pages by itself. LinkedIn does not allow automated access (Premium included), and doing it can get an account restricted. Use LinkedIn yourself, then paste what you find.
-- Web search on Gemini uses "Grounding with Google Search". Google's pages did not state the free allowance clearly when this was built (Nov 2026), and `gemini-2.5-flash` is due to be retired on 1 Dec 2026. Check your limits in Google AI Studio, and change the model name in Settings if needed.
+- Web search on Gemini uses "Grounding with Google Search". Google's pages did not state the free allowance clearly when this was built (Nov 2026), and `gemini-2.5-flash` was retired on 1 Dec 2026 (the default is now `gemini-3.5-flash-lite`). Check your limits in Google AI Studio, and change the model name in Settings if needed.
 - Claude's web search is billed per search on top of tokens.
 - The AI can be wrong. Every fact shows its source; open it before you rely on it.
 

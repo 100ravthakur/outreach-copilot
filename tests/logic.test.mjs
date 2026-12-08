@@ -232,6 +232,18 @@ test('friendly errors for 401 / 403 / 429 / 404', () => {
   assert.match(web, /not included on a free Gemini key/);
   assert.match(web, /Paste from LinkedIn/);
   assert.match(AI.friendlyError(429, 'openai', '', { webSearch: true }), /rate limit/i);
+  // Google words the free-key refusal as a quota and billing error: it must still read as "no web search", never "no credit".
+  const quota = 'You exceeded your current quota, please check your plan and billing details.';
+  const webQuota = AI.friendlyError(429, 'gemini', quota, { webSearch: true });
+  assert.match(webQuota, /not included on a free Gemini key/);
+  assert.ok(!/no API credit|switch to Google Gemini/.test(webQuota));
+  const draftQuota = AI.friendlyError(429, 'gemini', quota);
+  assert.match(draftQuota, /free limit is used up/);
+  assert.ok(!/no API credit|switch to Google Gemini/.test(draftQuota));
+  // A paid provider with no money is told so, and is not told to wait.
+  const broke = AI.friendlyError(429, 'openai', 'You have no credits remaining. Add credits to continue using the API');
+  assert.match(broke, /no API credit/);
+  assert.ok(!/rate limit/i.test(broke));
 });
 test('AI email layout: greeting on its own line, short paragraphs', () => {
   const c = { firstName: 'Meera' };
@@ -252,7 +264,7 @@ test('AI email layout: greeting on its own line, short paragraphs', () => {
 });
 test('provider defaults and pacing', () => {
   assert.equal(AI.providerOf({}), 'templates');
-  assert.equal(AI.modelOf({ aiProvider: 'gemini' }), 'gemini-2.5-flash');
+  assert.equal(AI.modelOf({ aiProvider: 'gemini' }), 'gemini-3.5-flash-lite');
   assert.equal(AI.modelOf({ aiProvider: 'groq' }), 'openai/gpt-oss-120b');
   assert.equal(AI.modelOf({ aiProvider: 'groq', aiModel: 'custom' }), 'custom');
   assert.equal(AI.paceMs({ aiProvider: 'templates' }), 0);
