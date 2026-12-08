@@ -28,7 +28,7 @@ before(async () => {
     if (kind === 'unverified') return { email, email_verified: false, sub: 'x' };
     throw new Error('bad token');
   };
-  const app = createApp({ store: createStore(sql), jwtSecret: 'test-secret-1234567890', allowedEmails: ['jay@talentifi.example.com', 'sam@talentifi.example.com', 'gina@talentifi.example.com'], distDir: '/nonexistent', googleClientId: 'test-client.apps.googleusercontent.com', verifyGoogleToken });
+  const app = createApp({ store: createStore(sql), jwtSecret: 'test-secret-1234567890', allowedEmails: ['jay@talentifi.example.com', 'sam@talentifi.example.com', 'gina@talentifi.example.com', 'nina.k@talentifi.example.com'], distDir: '/nonexistent', googleClientId: 'test-client.apps.googleusercontent.com', verifyGoogleToken, maxTries: 200 });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -232,4 +232,25 @@ test('the browser extension: allowed origin, extension key, match, attach, new c
   // Another user's key cannot attach to this contact.
   const jay = (await call('POST', '/api/auth/login', { email: 'jay@talentifi.example.com', password: 'correct-horse-1' })).json.token;
   assert.equal((await call('POST', '/api/clips/attach', { contactId: m.matches[0].id, clip: profile }, jay)).status, 404);
+});
+
+test('one-step sign-in: the first visit of an invited email sets the password, later visits sign in', async () => {
+  const enter = (email, password) => call('POST', '/api/auth/enter', { email, password });
+  assert.equal((await enter('outsider@gmail.example.com', 'long-enough-1')).status, 403);
+  assert.equal((await enter('not-an-email', 'long-enough-1')).status, 400);
+  const short = await enter('nina.k@talentifi.example.com', 'short');
+  assert.equal(short.status, 400);
+  assert.match(short.json.error, /First time here/);
+  const first = await enter('Nina.K@talentifi.example.com', 'fixed-login-77');
+  assert.equal(first.status, 201);
+  assert.equal(first.json.created, true);
+  assert.deepEqual(first.json.user, { email: 'nina.k@talentifi.example.com', name: 'Nina K' });
+  assert.equal((await call('GET', '/api/settings', null, first.json.token)).status, 200);
+  const again = await enter('nina.k@talentifi.example.com', 'fixed-login-77');
+  assert.deepEqual([again.status, again.json.created], [200, false]);
+  const wrong = await enter('nina.k@talentifi.example.com', 'someone-else-1');
+  assert.equal(wrong.status, 401);
+  assert.match(wrong.json.error, /Wrong password/);
+  // An existing account (made the old way) signs in through the same step.
+  assert.equal((await enter('jay@talentifi.example.com', 'correct-horse-1')).status, 200);
 });

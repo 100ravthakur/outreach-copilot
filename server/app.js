@@ -21,7 +21,7 @@ const clean = (doc) => { const { _id, owner, ...rest } = doc || {}; return rest;
  * store: createStore(...) from store.js.
  * verifyGoogleToken: optional replacement for Google's check (tests).
  */
-export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path.join(here, '..', 'dist'), tokenDays = 30, googleClientId = '', gmailClientId = '', verifyGoogleToken } = {}) {
+export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path.join(here, '..', 'dist'), tokenDays = 30, googleClientId = '', gmailClientId = '', verifyGoogleToken, maxTries = 20 } = {}) {
   if (!store) throw new Error('createApp needs a store.');
   if (!jwtSecret || jwtSecret.length < 16) throw new Error('JWT_SECRET must be set (16+ characters).');
   // Checks a Google sign-in token really came from Google, for this app (audience = our Client ID).
@@ -69,7 +69,7 @@ export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path
     if (now - rec.at > 15 * 60000) { rec.n = 0; rec.at = now; }
     rec.n++;
     tries.set(key, rec);
-    if (rec.n > 20) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
+    if (rec.n > maxTries) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
     return next();
   };
 
@@ -95,6 +95,27 @@ export function createApp({ store, jwtSecret, allowedEmails = [], distDir = path
     const okPass = user && await bcrypt.compare(String(req.body?.password || ''), user.passwordHash);
     if (!okPass) return res.status(401).json({ error: 'Wrong email or password.' });
     return res.json({ token: sign(user), user: publicUser(user) });
+  }));
+
+  // One step for the sign-in screen: sign in, or on the first visit of an invited email create the account
+  // with the password just typed.
+  app.post('/api/auth/enter', limited, wrap(async (req, res) => {
+    const email = normaliseEmail(req.body?.email);
+    const password = String(req.body?.password || '');
+    if (!isValidEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    const user = await store.userByEmail(email);
+    if (user) {
+      if (!user.passwordHash) return res.status(401).json({ error: 'This account signs in with Google. Use the Google button.' });
+      if (!(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ error: 'Wrong password for this email.' });
+      return res.json({ token: sign(user), user: publicUser(user), created: false });
+    }
+    if (allowed.length && !allowed.includes(email)) return res.status(403).json({ error: 'This email is not on the invite list. Ask the admin to add it.' });
+    if (password.length < 8) return res.status(400).json({ error: 'First time here: choose a password of at least 8 characters.' });
+    const name = String(req.body?.name || '').trim().slice(0, 80)
+      || email.split('@')[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ').slice(0, 80);
+    const made = await store.createUser({ email, name, passwordHash: await bcrypt.hash(password, 10) });
+    await store.putSettings(made.id, freshSettings(name));
+    return res.status(201).json({ token: sign(made), user: publicUser(made), created: true });
   }));
 
   // Sign in with Google: create the account on first sign-in (if the email is allowed).

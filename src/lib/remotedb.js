@@ -49,6 +49,8 @@ async function authCall(path, body) {
 }
 export const login = (email, password) => authCall('/api/auth/login', { email, password });
 export const register = (email, password, name) => authCall('/api/auth/register', { email, password, name });
+/** Sign in, or create the account on an invited email's first visit. */
+export const enter = (email, password) => authCall('/api/auth/enter', { email, password });
 export const googleLogin = (credential) => authCall('/api/auth/google', { credential });
 export function logout() {
   ls.set(TOKEN, null);
