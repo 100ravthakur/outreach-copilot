@@ -191,7 +191,11 @@ export function formatEmailBody(body, contact = {}) {
 
 export function friendlyError(status, provider, detail = '', opts = {}) {
   const name = PROVIDERS[provider]?.label?.split(' (')[0] || 'The AI provider';
-  if (status === 401 || status === 403) return `${name} rejected the API key. Check the key in Settings.`;
+  // No money on the account: waiting will not help, and it is not a wrong key.
+  if ((status === 429 || status === 402 || status === 403 || status === 400) && /no credits|credit balance|insufficient_quota|exceeded your current quota|billing/i.test(detail)) {
+    return `${name} accepted the key, but the account has no API credit. Add credit on the provider's billing page (a chat subscription such as ChatGPT Plus or Pro does not include API credit), or switch to Google Gemini (free) or the built-in templates in Settings.`;
+  }
+  if (status === 401 || status === 403) return `${name} rejected the API key. Check that the whole key was pasted in Settings, with nothing missing.`;
   if (status === 429 && opts.webSearch && provider === 'gemini') {
     return 'Google Gemini refused the web search. Web search is not included on a free Gemini key, so on a free key waiting will not help: use "Paste from LinkedIn or a website" instead, turn on billing for the key in Google AI Studio, or switch to OpenAI or Claude in Settings. On a paid key this is a rate limit; try again in a minute.';
   }
